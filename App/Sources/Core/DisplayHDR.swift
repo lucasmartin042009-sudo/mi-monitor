@@ -81,11 +81,10 @@ nonisolated enum DisplayHDR {
     /// Remet la fréquence mémorisée avant la baisse pour le HDR, s'il y en a une.
     /// Juste après la coupure du HDR, l'écran se resynchronise et le changement de mode peut être ignoré
     /// (constaté le 7 déc. : resté à 144 Hz) → plusieurs tentatives, jusqu'à lire la bonne fréquence.
-    /// Sans fréquence mémorisée (app relancée entre-temps), on remet la plus haute fréquence disponible.
+    /// Sans fréquence mémorisée, rien ne change : la fréquence choisie par l'utilisateur est respectée
+    /// (AOC réglé à 144 Hz le 7 déc. : le HDR s'y active sans changement de fréquence).
     private static func restoreRefresh(_ id: CGDirectDisplayID) {
-        let stored = lock.withLock { refreshBeforeHDR.removeValue(forKey: id) }
-        guard let start = CGDisplayCopyDisplayMode(id) else { return }
-        let target = stored ?? sameSizeModes(id, as: start).map(\.refreshRate).max() ?? start.refreshRate
+        guard let target = lock.withLock({ refreshBeforeHDR.removeValue(forKey: id) }) else { return }
         for attempt in 0..<4 {
             guard let current = CGDisplayCopyDisplayMode(id) else { return }
             if abs(current.refreshRate - target) < 0.5 { return }
@@ -97,23 +96,11 @@ nonisolated enum DisplayHDR {
         }
     }
 
-    /// Change le mode de façon permanente : CGDisplaySetDisplayMode seul ne vaut que pour la vie du processus
-    /// (macOS remet le mode mémorisé quand l'app se termine, constaté le 7 déc.).
     private static func setModePermanently(_ id: CGDirectDisplayID, _ mode: CGDisplayMode) -> Bool {
-        var config: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&config) == .success, let config else { return false }
-        guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success else {
-            CGCancelDisplayConfiguration(config)
-            return false
-        }
-        return CGCompleteDisplayConfiguration(config, .permanently) == .success
+        DisplayModes.setModePermanently(id, mode)
     }
 
-    /// Modes de même définition (points et pixels) que `mode`, toutes fréquences confondues.
     private static func sameSizeModes(_ id: CGDirectDisplayID, as mode: CGDisplayMode) -> [CGDisplayMode] {
-        let options = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
-        let all = (CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode]) ?? []
-        return all.filter { $0.width == mode.width && $0.height == mode.height
-            && $0.pixelWidth == mode.pixelWidth && $0.pixelHeight == mode.pixelHeight }
+        DisplayModes.sameSizeModes(id, as: mode)
     }
 }

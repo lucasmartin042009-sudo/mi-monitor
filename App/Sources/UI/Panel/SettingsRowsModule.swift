@@ -22,7 +22,7 @@ struct SettingsRowsModule: View {
         let showsSource = supported.contains(.input) && !display.availableInputs.isEmpty
         let showsFollow = supported.contains(.brightness)
         let vendor = display.quirks.vendorSettings.filter { display.vendorValues[$0.id] != nil }
-        let showsPicture = !vendor.isEmpty || display.canUseHDR
+        let showsPicture = !vendor.isEmpty || display.canUseHDR || display.refreshOptions.count > 1
         if showsColor || showsSource || showsFollow || showsPicture {
             VStack(spacing: 0) {
                 if showsPicture {
@@ -79,7 +79,7 @@ struct SettingsRowsModule: View {
 
     /// « sRGB · Faster » replié.
     private func pictureValue(_ settings: [DisplayQuirks.VendorSetting]) -> String {
-        let hdr = display.canUseHDR && display.hdrEnabled ? ["HDR"] : []
+        let hdr = (display.refreshRate.map { ["\($0) Hz"] } ?? []) + (display.canUseHDR && display.hdrEnabled ? ["HDR"] : [])
         return (hdr + settings.compactMap { s in display.vendorValues[s.id].map { s.title(for: $0) } })
             .filter { $0 != "Standard" }.joined(separator: " · ")
     }
@@ -515,6 +515,7 @@ private struct VendorSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if display.refreshOptions.count > 1 { RefreshPicker(display: display) }
             if display.canUseHDR { HDRToggle(display: display) }
             ForEach(settings) { setting in
                 VStack(alignment: .leading, spacing: 4) {
@@ -543,6 +544,7 @@ private struct VendorSettingsSection: View {
                 Text(note)
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 12)
@@ -574,8 +576,33 @@ private struct HDRToggle: View {
                 Text(note)
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)   // sur plusieurs lignes, jamais tronquée
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Fréquence de l'écran (modes de macOS pour la définition en cours).
+private struct RefreshPicker: View {
+    let display: DisplayController
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label("Fréquence", systemImage: "speedometer")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            if display.refreshSwitching { ProgressView().controlSize(.mini) }
+            Picker("Fréquence", selection: Binding(
+                get: { display.refreshRate ?? display.refreshOptions.last ?? 60 },
+                set: { hz in Task { await display.setRefreshRate(hz) } })) {
+                ForEach(display.refreshOptions, id: \.self) { Text("\($0) Hz").tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .disabled(display.refreshSwitching)
+        }
     }
 }

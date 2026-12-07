@@ -272,6 +272,7 @@ final class DisplayController: Identifiable {
         defer { hdrSwitching = false }
         let ok = await Task.detached(priority: .userInitiated) { DisplayHDR.set(displayID, enabled: enabled) }.value
         hdrEnabled = DisplayHDR.isEnabled(displayID)
+        refreshModeState()   // le HDR a pu abaisser (ou rétablir) la fréquence
         if !ok { failedOperation = enabled ? "Activation du HDR" : "Désactivation du HDR" }
         return ok
     }
@@ -279,6 +280,35 @@ final class DisplayController: Identifiable {
     /// Relit l'état HDR (après un changement fait ailleurs, ex. Réglages Système).
     func refreshHDRState() {
         if let displayID { hdrEnabled = DisplayHDR.isEnabled(displayID) }
+        refreshModeState()
+    }
+
+    // MARK: Fréquence
+
+    /// Fréquence actuelle (Hz) et fréquences proposées pour la définition en cours.
+    private(set) var refreshRate: Int?
+    private(set) var refreshOptions: [Int] = []
+    private(set) var refreshSwitching = false
+
+    func refreshModeState() {
+        guard let displayID else { refreshRate = nil; refreshOptions = []; return }
+        refreshRate = DisplayModes.currentRefresh(displayID).map { Int($0.rounded()) }
+        refreshOptions = DisplayModes.refreshRates(displayID)
+    }
+
+    /// Change la fréquence de l'écran (permanent). Vrai si réussi.
+    @discardableResult
+    func setRefreshRate(_ hz: Int) async -> Bool {
+        guard let displayID, !refreshSwitching else { return false }
+        refreshSwitching = true
+        defer { refreshSwitching = false }
+        let ok = await Task.detached(priority: .userInitiated) { DisplayModes.setRefresh(displayID, hz: Double(hz)) }.value
+        try? await Task.sleep(for: .seconds(1))
+        refreshModeState()
+        // En HDR au-delà de ce que la liaison accepte, macOS coupe le HDR : on relit son état.
+        hdrEnabled = DisplayHDR.isEnabled(displayID)
+        if !ok { failedOperation = "Changement de fréquence" }
+        return ok
     }
 
     /// Règle un réglage propre au modèle (espace couleur, overdrive, mode jeu…).

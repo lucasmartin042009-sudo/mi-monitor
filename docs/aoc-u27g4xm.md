@@ -41,6 +41,16 @@ macOS n'a pas d'API publique pour « Plage dynamique élevée » : l'app utilise
   `.permanently`) ; les réglages DDC envoyés pendant la resynchronisation sont perdus (→ envoi ordonné, relecture,
   renvoi).
 
+## Fréquence et Dual Mode
+
+- Le Mac pilote la 4K jusqu'à **160 Hz** en HDMI ; réglage choisi : **144 Hz par défaut** (le HDR s'y active
+  sans changer de fréquence, donc sans clignotement).
+- **Dual Mode** (menu de l'écran) : l'écran annonce alors 1920 × 1080 jusqu'à **320 Hz** (60 / 120 / 240 / 320).
+  Aucun code DDC ne change (seules les fréquences de balayage AC / AE) : il ne se pilote que depuis l'écran.
+  Le HDR reste disponible en 1080p 320 Hz.
+- L'app propose un sélecteur « Fréquence » (rangée « Image ») avec les fréquences du mode en cours ; changement
+  permanent (`CGCompleteDisplayConfiguration(.permanently)`).
+
 ## Profil de couleur macOS
 
 L'EDID de l'AOC annonce les primaires **sRGB** : macOS lui attribue « sRGB IEC61966-2.1 ». C'est exact en mode

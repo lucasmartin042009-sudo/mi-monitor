@@ -149,9 +149,9 @@ nonisolated enum DisplayQuirks {
                                 + (0x0B...0x10).map { .init(value: UInt16($0), title: "Mode \($0 - 0x0A)") },
                               quiet: 0.25),
             ],
-            menuOnlyNote: "Gradation locale et Adaptive-Sync : menu de l'écran (non pilotables en DDC).",
+            menuOnlyNote: "1080p 320 Hz : activer « Dual Mode » dans le menu de l'écran. Gradation locale et Adaptive-Sync : menu de l'écran aussi (non pilotables en DDC).",
             supportsHDR: true,
-            hdrNote: "En HDMI, le HDR limite l'écran à 144 Hz (160 Hz en SDR).")
+            hdrNote: "En HDMI, HDR jusqu'à 144 Hz en 4K (au-delà, la fréquence est abaissée le temps du HDR).")
     }()
 
     /// Profil du modèle identifié par son EDID.

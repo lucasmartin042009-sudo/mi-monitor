@@ -22,6 +22,7 @@ donc pas distribuable sur l'App Store.
   éteindre l'écran** — la charge USB-C du Mac et le DDC continuent. Un clic sur l'écran noir le rallume.
 - **HDR de macOS** dans la rangée « Image » et dans les profils (activé / désactivé / ne pas modifier) ; si l'écran
   l'exige, la fréquence est abaissée le temps du HDR (AOC en HDMI : 144 Hz) puis rétablie.
+- **Fréquence** de l'écran (rangée « Image ») parmi celles du mode en cours, réglée de façon permanente.
 - **Réglages propres au modèle** (rangée « Image ») : espace couleur, overdrive, mode jeu, quand ils ont été
   identifiés pour l'écran (codes fabricant, cf. `DisplayQuirks`).
 - **Profils** enregistrables (globaux ou liés à un écran), avec raccourci clavier global facultatif.
