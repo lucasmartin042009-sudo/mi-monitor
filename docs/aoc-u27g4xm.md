@@ -27,6 +27,20 @@ menu de l'écran, relever à nouveau, comparer ; puis vérifier l'écriture (`dd
 
 `E2 A0 06` et `F8 E1 12` répondent mais n'ont suivi aucun des réglages testés. Le code `68` suit la langue du menu.
 
+## HDR de macOS
+
+macOS n'a pas d'API publique pour « Plage dynamique élevée » : l'app utilise les fonctions privées de SkyLight
+`SLSDisplaySupportsHDRMode`, `SLSDisplayIsHDRModeEnabled`, `SLSDisplaySetHDRModeEnabled` (cf. `DisplayHDR.swift`).
+
+- En **HDMI**, le HDR est refusé à **160 Hz** (bande passante en 10 bits) et accepté à **144**, 120 et 60 Hz.
+  Activer le HDR descend donc à 144 Hz ; le couper remet la fréquence d'avant (ou la plus haute, 160 Hz).
+- Activé, macOS annonce une marge EDR de ~12,6 (≈ 1 000 nits). L'écran bascule seul sur sa banque HDR
+  (luminosité relue à 100) : la luminosité d'un profil HDR n'a donc pas d'effet et n'entre pas dans le profil actif.
+- Pièges constatés : juste après un changement de fréquence, l'activation peut échouer (→ nouvelles tentatives) ;
+  un changement de mode par `CGDisplaySetDisplayMode` seul est annulé à la fin du processus (→ configuration
+  `.permanently`) ; les réglages DDC envoyés pendant la resynchronisation sont perdus (→ envoi ordonné, relecture,
+  renvoi).
+
 ## Profil de couleur macOS
 
 L'EDID de l'AOC annonce les primaires **sRGB** : macOS lui attribue « sRGB IEC61966-2.1 ». C'est exact en mode

@@ -85,4 +85,17 @@ nonisolated enum ExtendedCodesFixture {
         #expect(list.first?.settings.vendor == nil)
         #expect(ProfileSettings(brightness: 34, vendor: ["gamut": 2, "overdrive": 0]).summary == "sRGB · OD Normal · lum. 34 %")
     }
+
+    @Test func hdrFieldInProfiles() async throws {
+        // Résumé, décodage des anciens profils, et profil HDR sur un écran où le HDR n'a pas de sens.
+        #expect(ProfileSettings(brightness: 70, vendor: ["gamut": 0, "overdrive": 2], hdr: true).summary
+                == "HDR · gamut natif · OD Faster · lum. 70 %")
+        let json = #"{"brightness":34,"vendor":{"gamut":2}}"#
+        #expect(try JSONDecoder().decode(ProfileSettings.self, from: Data(json.utf8)).hdr == nil)
+        let (aoc, fake) = await makeAOC()           // écran de test sans identifiant CoreGraphics : pas de HDR
+        #expect(!aoc.canUseHDR)
+        aoc.apply(ProfileSettings(brightness: 55, hdr: true))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await fake.entries().contains("10=55"))   // le reste du profil s'applique quand même
+    }
 }

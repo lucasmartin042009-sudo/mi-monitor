@@ -19,6 +19,8 @@ struct ProfileSettings: Codable, Equatable, Sendable {
     /// Réglages propres au modèle (DisplayQuirks.VendorSetting), par clé : « gamut », « overdrive », « gameMode ».
     /// Absent des profils enregistrés avant le 7 déc. : décodé à nil.
     var vendor: [String: UInt16]?
+    /// HDR de macOS : vrai = activé, faux = désactivé, nil = ne pas modifier (champ ajouté le 7 déc.).
+    var hdr: Bool?
 
     /// Résumé court, ex. « 6500 K · lum. 45 % · contraste 70 ».
     var summary: String {
@@ -31,6 +33,7 @@ struct ProfileSettings: Codable, Equatable, Sendable {
                 parts.append(colorPreset.isUser ? "R V B" : colorPreset.title)
             }
         }
+        if let hdr { parts.append(hdr ? "HDR" : "SDR") }
         for (id, value) in (vendor ?? [:]).sorted(by: { $0.key < $1.key }) {
             if let label = DisplayQuirks.shortLabel(settingID: id, value: value) { parts.append(label) }
         }
@@ -114,8 +117,10 @@ final class ProfileStore {
         profiles(for: display).first { p in
             let s = p.settings
             if let c = s.colorPreset, c != display.colorPreset { return false }
-            if let b = s.brightness, b != display.brightness { return false }
-            if let c = s.contrast, c != display.contrast { return false }
+            // En HDR, l'écran prend sa propre luminosité (banque HDR) : elle ne distingue pas les profils HDR.
+            let inHDR = s.hdr == true && display.hdrEnabled
+            if !inHDR, let b = s.brightness, b != display.brightness { return false }
+            if !inHDR, let c = s.contrast, c != display.contrast { return false }
             if let v = s.volume, v != display.volume { return false }
             // En préréglage Utilisateur, les gains R V B font partie du profil.
             if s.colorPreset?.isUser == true, let g = s.gains,
@@ -124,8 +129,9 @@ final class ProfileStore {
             for (id, value) in s.vendor ?? [:] {
                 if let current = display.vendorValues[id], current != value { return false }
             }
+            if let hdr = s.hdr, display.canUseHDR, hdr != display.hdrEnabled { return false }
             return s.colorPreset != nil || s.brightness != nil || s.contrast != nil || s.volume != nil
-                || !(s.vendor ?? [:]).isEmpty
+                || !(s.vendor ?? [:]).isEmpty || s.hdr != nil
         }
     }
 

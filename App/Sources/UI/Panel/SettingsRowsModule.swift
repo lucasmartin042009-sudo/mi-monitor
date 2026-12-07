@@ -22,7 +22,7 @@ struct SettingsRowsModule: View {
         let showsSource = supported.contains(.input) && !display.availableInputs.isEmpty
         let showsFollow = supported.contains(.brightness)
         let vendor = display.quirks.vendorSettings.filter { display.vendorValues[$0.id] != nil }
-        let showsPicture = !vendor.isEmpty
+        let showsPicture = !vendor.isEmpty || display.canUseHDR
         if showsColor || showsSource || showsFollow || showsPicture {
             VStack(spacing: 0) {
                 if showsPicture {
@@ -79,7 +79,8 @@ struct SettingsRowsModule: View {
 
     /// « sRGB · Faster » replié.
     private func pictureValue(_ settings: [DisplayQuirks.VendorSetting]) -> String {
-        settings.compactMap { s in display.vendorValues[s.id].map { s.title(for: $0) } }
+        let hdr = display.canUseHDR && display.hdrEnabled ? ["HDR"] : []
+        return (hdr + settings.compactMap { s in display.vendorValues[s.id].map { s.title(for: $0) } })
             .filter { $0 != "Standard" }.joined(separator: " · ")
     }
 
@@ -514,6 +515,7 @@ private struct VendorSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if display.canUseHDR { HDRToggle(display: display) }
             ForEach(settings) { setting in
                 VStack(alignment: .leading, spacing: 4) {
                     Label(setting.title, systemImage: setting.symbol)
@@ -545,5 +547,35 @@ private struct VendorSettingsSection: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+}
+
+/// HDR de macOS pour cet écran (baisse la fréquence si nécessaire, cf. DisplayHDR).
+private struct HDRToggle: View {
+    let display: DisplayController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Label("HDR", systemImage: "sun.max.trianglebadge.exclamationmark")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                if display.hdrSwitching { ProgressView().controlSize(.mini) }
+                Toggle("HDR", isOn: Binding(
+                    get: { display.hdrEnabled },
+                    set: { on in Task { await display.setHDR(on) } }))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+                    .disabled(display.hdrSwitching)
+            }
+            if let note = display.quirks.hdrNote {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

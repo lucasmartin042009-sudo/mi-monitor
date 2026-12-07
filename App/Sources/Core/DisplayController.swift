@@ -251,6 +251,36 @@ final class DisplayController: Identifiable {
     /// Réglages propres au modèle dont une écriture est en cours (la relecture ne les écrase pas).
     private var vendorWriting: Set<String> = []
 
+    // MARK: HDR de macOS
+
+    /// HDR de macOS activé sur cet écran.
+    private(set) var hdrEnabled = false
+    /// Basculement HDR en cours (changement de fréquence + activation : quelques secondes).
+    private(set) var hdrSwitching = false
+
+    /// L'interrupteur HDR a un sens pour cet écran.
+    var canUseHDR: Bool {
+        guard DisplayHDR.isAvailable, let displayID else { return false }
+        return quirks.supportsHDR || hdrEnabled || DisplayHDR.supports(displayID)
+    }
+
+    /// Active ou désactive le HDR de macOS (avec baisse de fréquence si nécessaire). Vrai si réussi.
+    @discardableResult
+    func setHDR(_ enabled: Bool) async -> Bool {
+        guard let displayID, canUseHDR, !hdrSwitching else { return false }
+        hdrSwitching = true
+        defer { hdrSwitching = false }
+        let ok = await Task.detached(priority: .userInitiated) { DisplayHDR.set(displayID, enabled: enabled) }.value
+        hdrEnabled = DisplayHDR.isEnabled(displayID)
+        if !ok { failedOperation = enabled ? "Activation du HDR" : "Désactivation du HDR" }
+        return ok
+    }
+
+    /// Relit l'état HDR (après un changement fait ailleurs, ex. Réglages Système).
+    func refreshHDRState() {
+        if let displayID { hdrEnabled = DisplayHDR.isEnabled(displayID) }
+    }
+
     /// Règle un réglage propre au modèle (espace couleur, overdrive, mode jeu…).
     func setVendor(_ setting: DisplayQuirks.VendorSetting, value: UInt16) {
         vendorValues[setting.id] = value
@@ -269,6 +299,21 @@ final class DisplayController: Identifiable {
         } catch {
             // Écriture refusée : on relit la vraie valeur plutôt que d'afficher une valeur fausse.
             failedOperation = "Écriture \(setting.title.lowercased())"
+            if let v = try? await readVendor(setting, access: access) { vendorValues[setting.id] = v }
+        }
+    }
+
+    /// Écrit les réglages propres au modèle dans l'ordre, relit, renvoie une fois ceux qui n'ont pas pris.
+    private func applyVendorSequence(_ wanted: [(DisplayQuirks.VendorSetting, UInt16)]) async {
+        for (setting, value) in wanted { await writeVendor(setting, value: value) }
+        guard let access else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        for (setting, value) in wanted {
+            guard let current = try? await readVendor(setting, access: access), current != value else { continue }
+            vendorWriting.insert(setting.id)
+            await writeVendor(setting, value: value)
+        }
+        for (setting, _) in wanted {
             if let v = try? await readVendor(setting, access: access) { vendorValues[setting.id] = v }
         }
     }
@@ -319,6 +364,7 @@ final class DisplayController: Identifiable {
                     if let v = try? await access.read(control.code) { store(v, for: control) }
                 }
             }
+            if !hdrSwitching { refreshHDRState() }
             // Réglages propres au modèle (espace couleur, overdrive…) : relus au mieux.
             for setting in quirks.vendorSettings where !vendorWriting.contains(setting.id) {
                 if let v = try? await readVendor(setting, access: access) { vendorValues[setting.id] = v }
@@ -514,12 +560,33 @@ final class DisplayController: Identifiable {
     /// De même, un réglage que l'écran ne prend pas en charge (profil global appliqué à un écran sans
     /// haut-parleur, par exemple) n'est pas écrit — sauf tant que rien n'a été lu, faute de savoir.
     func apply(_ settings: ProfileSettings) {
-        func accepts(_ control: Control) -> Bool { !hasReadValues || supportedControls.contains(control) }
-        // Réglages propres au modèle en premier : changer d'espace couleur peut modifier le reste de l'image.
-        for setting in quirks.vendorSettings {
-            if let value = settings.vendor?[setting.id], setting.options.contains(where: { $0.value == value }) {
-                setVendor(setting, value: value)
+        // HDR à basculer : d'abord le HDR (changement de fréquence, l'écran se resynchronise quelques
+        // secondes), puis les réglages DDC, qui seraient perdus pendant la resynchronisation.
+        if let hdr = settings.hdr, canUseHDR, hdr != hdrEnabled {
+            Task { [weak self] in
+                guard let self else { return }
+                await self.setHDR(hdr)
+                // L'écran se resynchronise après le changement de mode : on lui laisse le temps.
+                try? await Task.sleep(for: .seconds(3))
+                self.applyDDC(settings)
             }
+        } else {
+            applyDDC(settings)
+        }
+    }
+
+    /// Réglages DDC d'un profil (réglages propres au modèle d'abord).
+    private func applyDDC(_ settings: ProfileSettings) {
+        func accepts(_ control: Control) -> Bool { !hasReadValues || supportedControls.contains(control) }
+        // Réglages propres au modèle : envoyés un par un, dans l'ordre (espace couleur d'abord), puis relus ;
+        // un réglage perdu (écran encore occupé) est renvoyé une fois (constaté le 7 déc. : overdrive perdu).
+        let wanted: [(DisplayQuirks.VendorSetting, UInt16)] = quirks.vendorSettings.compactMap { setting in
+            guard let value = settings.vendor?[setting.id], setting.options.contains(where: { $0.value == value }) else { return nil }
+            return (setting, value)
+        }
+        if !wanted.isEmpty {
+            for (setting, value) in wanted { vendorValues[setting.id] = value; vendorWriting.insert(setting.id) }
+            Task { [weak self] in await self?.applyVendorSequence(wanted) }
         }
         if let p = settings.colorPreset, availablePresets.contains(p) { setColorPreset(p) }
         if let b = settings.brightness, accepts(.brightness) { set(.brightness, percent: b) }
@@ -536,7 +603,8 @@ final class DisplayController: Identifiable {
     var currentSettings: ProfileSettings {
         ProfileSettings(colorPreset: colorPreset, brightness: brightness, contrast: contrast, volume: nil,
                         gains: colorPreset.isUser ? .init(red: redGain, green: greenGain, blue: blueGain) : nil,
-                        vendor: vendorValues.isEmpty ? nil : vendorValues)
+                        vendor: vendorValues.isEmpty ? nil : vendorValues,
+                        hdr: canUseHDR ? hdrEnabled : nil)
     }
 
     // MARK: - File d'écriture

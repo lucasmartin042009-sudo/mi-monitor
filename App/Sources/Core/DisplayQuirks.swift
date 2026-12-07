@@ -71,6 +71,10 @@ nonisolated enum DisplayQuirks {
         var vendorSettings: [VendorSetting] = []
         /// Réglages utiles du modèle qui restent dans le menu de l'écran (affiché sous les réglages propres).
         var menuOnlyNote: String? = nil
+        /// L'écran accepte le HDR de macOS (éventuellement à une fréquence plus basse, cf. DisplayHDR).
+        var supportsHDR = false
+        /// Précision affichée sous l'interrupteur HDR (ex. « 144 Hz max en HDR »).
+        var hdrNote: String? = nil
     }
 
     /// Réglages lents d'un écran inconnu : son et gains, par prudence (comme le Mi Monitor).
@@ -145,7 +149,9 @@ nonisolated enum DisplayQuirks {
                                 + (0x0B...0x10).map { .init(value: UInt16($0), title: "Mode \($0 - 0x0A)") },
                               quiet: 0.25),
             ],
-            menuOnlyNote: "Gradation locale, HDR et Adaptive-Sync : menu de l'écran (non pilotables en DDC).")
+            menuOnlyNote: "Gradation locale et Adaptive-Sync : menu de l'écran (non pilotables en DDC).",
+            supportsHDR: true,
+            hdrNote: "En HDMI, le HDR limite l'écran à 144 Hz (160 Hz en SDR).")
     }()
 
     /// Profil du modèle identifié par son EDID.

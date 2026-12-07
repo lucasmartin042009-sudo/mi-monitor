@@ -20,6 +20,8 @@ donc pas distribuable sur l'App Store.
   Accessibilité.
 - **Mode noir** (⌃⌥⌘N ou bouton du panneau) : écran entièrement noir et rétroéclairage au minimum, **sans
   éteindre l'écran** — la charge USB-C du Mac et le DDC continuent. Un clic sur l'écran noir le rallume.
+- **HDR de macOS** dans la rangée « Image » et dans les profils (activé / désactivé / ne pas modifier) ; si l'écran
+  l'exige, la fréquence est abaissée le temps du HDR (AOC en HDMI : 144 Hz) puis rétablie.
 - **Réglages propres au modèle** (rangée « Image ») : espace couleur, overdrive, mode jeu, quand ils ont été
   identifiés pour l'écran (codes fabricant, cf. `DisplayQuirks`).
 - **Profils** enregistrables (globaux ou liés à un écran), avec raccourci clavier global facultatif.
@@ -37,8 +39,8 @@ l'AOC U27G4XM en HDMI, est mesuré dans [docs/aoc-u27g4xm.md](docs/aoc-u27g4xm.m
 Curseurs luminosité / contraste / son, profils, sourdine simulée, confirmation de changement de source, touches de
 luminosité du clavier (pointeur sur l'écran externe ou sur le MacBook), synchro avec le MacBook (pause après réglage
 manuel, reprise), raccourcis clavier des profils, actions Raccourcis, inscription à l'ouverture de session.
-Testé sur l'AOC U27G4XM (HDMI) : profils « Retouche » / « Jeu » qui basculent espace couleur (sRGB / natif) et
-overdrive par codes fabricant identifiés. Testé aussi : mode noir (charge maintenue à 65 W). Veille DDC (0xD6) testée et **bloquée** pour le Mi Monitor :
+Testé sur l'AOC U27G4XM (HDMI) : profils « Retouche » / « Jeu » qui basculent espace couleur (sRGB / natif),
+overdrive et HDR de macOS (144 Hz en HDR, 160 Hz rétablis en SDR). Testé aussi : mode noir (charge maintenue à 65 W). Veille DDC (0xD6) testée et **bloquée** pour le Mi Monitor :
 elle coupe la charge USB-C du Mac et l'écran ne se réveille plus qu'avec son bouton. Non testé : second écran réel.
 
 ## Prérequis
