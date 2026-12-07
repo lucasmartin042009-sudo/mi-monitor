@@ -121,7 +121,7 @@ nonisolated enum DisplayQuirks {
     ///  • après un changement d'espace couleur : lectures incohérentes ~300 ms → 1 s ;
     ///  • contraste et gains R V B : écritures ignorées dans les modes testés (verrouillés par l'écran) ;
     ///  • codes étendus identifiés en changeant le réglage dans le menu de l'écran puis en relisant :
-    ///      E2 A0 20 = espace couleur (0 natif, 2 sRGB ; 4 annoncé, non identifié),
+    ///      E2 A0 20 = espace couleur (0 natif, 2 sRGB, 4 DCI-P3 — 4 identifié dans le manuel AOC),
     ///      F8 E1 51 = overdrive (0 Normal, 1 Fast, 2 Faster, 3 Fastest ; 4 Extreme grisé) ;
     ///    la gradation locale et le mode HDR n'ont aucun code (menu de l'écran uniquement) ;
     ///  • veille 0xD6 bloquée par prudence (non testée ; le Mi Monitor s'y perdait, cf. miMonitor).
@@ -138,7 +138,8 @@ nonisolated enum DisplayQuirks {
             vendorSettings: [
                 VendorSetting(id: "gamut", title: "Espace couleur", symbol: "paintpalette",
                               code: .extended([0xE2, 0xA0, 0x20]),
-                              options: [.init(value: 0, title: "Natif"), .init(value: 2, title: "sRGB")], quiet: 1.0),
+                              options: [.init(value: 0, title: "Natif"), .init(value: 2, title: "sRGB"),
+                                        .init(value: 4, title: "DCI-P3")], quiet: 1.0),
                 VendorSetting(id: "overdrive", title: "Overdrive", symbol: "hare",
                               code: .extended([0xF8, 0xE1, 0x51]),
                               options: [.init(value: 0, title: "Normal"), .init(value: 1, title: "Fast"),

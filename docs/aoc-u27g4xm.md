@@ -19,7 +19,7 @@ menu de l'écran, relever à nouveau, comparer ; puis vérifier l'écriture (`dd
 
 | Réglage du menu | Code | Valeurs |
 |---|---|---|
-| Espace couleur | étendu `E2 A0 20` | 0 natif, 2 sRGB (4 annoncé, non identifié) |
+| Espace couleur | étendu `E2 A0 20` | 0 natif, 2 sRGB, 4 DCI-P3 (d'après le manuel AOC) |
 | Overdrive | étendu `F8 E1 51` | 0 Normal, 1 Fast, 2 Faster, 3 Fastest (4 Extreme grisé) |
 | Mode jeu | standard `DC` | 0 Standard, 0x0B–0x10 (6 modes jeu, noms à confirmer) |
 | Gradation locale | — | aucun code ne bouge : menu de l'écran uniquement |
@@ -64,3 +64,13 @@ macOS n'a pas d'API publique pour « Plage dynamique élevée » : l'app utilise
 L'EDID de l'AOC annonce les primaires **sRGB** : macOS lui attribue « sRGB IEC61966-2.1 ». C'est exact en mode
 sRGB de l'écran (ΔE moyen 0,80 selon Tom's Hardware), mais en gamut natif (~109 % P3) les couleurs gérées sont
 sursaturées. D'où le profil « Retouche » : espace couleur sRGB, overdrive Normal, luminosité 34 (~120 nits).
+
+## Manuel AOC (français, aoc.com) — points utiles
+
+- Pas de réglage de plage RGB / niveau du noir dans le menu.
+- Deux réglages HDR distincts dans « Image » : **« Mode HDR »** (affiché en SDR : *simulation* HDR) et **« HDR »**
+  (affiché seulement quand l'écran reçoit du HDR : Désactivé / DisplayHDR / HDR Image / HDR Film / HDR Jeu).
+  Laissé sur « Désactivé » pendant que le Mac envoie du HDR, l'image est délavée, noirs gris.
+- Gradation locale : Désactivée / Faible / Moyen / Fort. Espace couleur sRGB ou DCI-P3 : contraste, gamma et
+  mode HDR verrouillés.
+- Touche de raccourci utilisateur du joystick : « Double résol. » (Dual Mode) par défaut.
