@@ -103,6 +103,7 @@ swift run ddctool seq 14=4,10=15 60 # écritures enchaînées sur plusieurs code
 swift run ddctool dump 1            # relit les 256 codes (comparer avant / après un réglage du menu)
 swift run ddctool xget 01E2A020 1   # lit un code étendu fabricant (3 octets)
 swift run ddctool xset E2A020 2 1   # écrit un code étendu fabricant puis le relit
+swift run ddctool xdump E2A0 1      # balaie les 256 sous-codes d'une famille étendue (quitter l'app avant)
 ```
 
 ## Architecture

@@ -87,6 +87,20 @@ case "xget":
     print("envoyé " + frame.map { String(format: "%02X", $0) }.joined(separator: " ") + " → reçu "
           + (r.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") } ?? "erreur"))
 
+case "xdump":
+    // Lecture seule : parcourt les 256 sous-codes d'une famille étendue (ex. E2A0 → E2 A0 00…FF) et affiche
+    // ceux qui répondent : « E2A0xx=valeur/max ». Sert à trouver un réglage caché (comparer avant / après).
+    guard args.count >= 2, args[1].count == 4 else { fail("usage : ddctool xdump <préfixe 4 hex> [n]") }
+    let d = display(at: args.count > 2 ? Int(args[2]) ?? 0 : 0)
+    let c = Array(args[1])
+    let prefix = stride(from: 0, to: 4, by: 2).compactMap { UInt8(String(c[$0...$0+1]), radix: 16) }
+    d.device.timing.attempts = 1
+    for sub in UInt8(0)...UInt8(255) {
+        if let v = try? d.device.readExtended(prefix + [sub]) {
+            print(String(format: "%@%02X=%d/%d", args[1].uppercased(), sub, v.current, v.maximum))
+        }
+    }
+
 case "xset":
     // Expérimental : écrit un code étendu fabricant sur 3 octets (opcode 03) puis le relit.
     // ex. ddctool xset F8E151 2 1   → overdrive de l'AOC U27G4XM sur « Faster ».

@@ -27,6 +27,14 @@ menu de l'écran, relever à nouveau, comparer ; puis vérifier l'écriture (`dd
 
 `E2 A0 06` et `F8 E1 12` répondent mais n'ont suivi aucun des réglages testés. Le code `68` suit la langue du menu.
 
+**Gradation locale (2ᵉ recherche, 7 déc.)** : balayage des 512 sous-codes `E2 A0 xx` et `F8 E1 xx`
+(`ddctool xdump`) avant / après passage de « Désactivée » à « Moyen ». Les sous-codes non annoncés renvoient des
+valeurs parasites qui changent d'une lecture à l'autre : le balayage n'isole aucun code fiable, et les sous-codes
+plausibles (`E2A045` 0–3, `F8E159` 0–4…) n'ont pas bougé. Constat utile : **activer la gradation locale repasse
+l'écran en gamut natif** (elle est incompatible avec le mode sRGB), et chaque gamut a sa propre banque de réglages
+(luminosité, préréglage, gains). Pas d'écriture à l'aveugle dans les sous-codes inconnus (risque de réglage bloqué).
+⚠️ Ne pas balayer pendant que l'app interroge l'écran : les réponses se mélangent (l'app passe « ne répond pas »).
+
 ## HDR de macOS
 
 macOS n'a pas d'API publique pour « Plage dynamique élevée » : l'app utilise les fonctions privées de SkyLight
