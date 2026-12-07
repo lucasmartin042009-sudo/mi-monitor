@@ -66,6 +66,35 @@ struct PanelContent: View {
 
     /// Largeur du panneau (maquette : 340 pt).
     static let width: CGFloat = 340
+    /// Hauteur maximale du panneau entier : au-delà, les modules défilent (pied et en-tête restent fixes).
+    static let maxHeight: CGFloat = 540
+
+    /// Hauteur naturelle du contenu défilant, mesurée (0 = pas de ScrollView affiché / pas encore mesuré).
+    @State private var scrollContentHeight: CGFloat = 0
+    /// Hauteur réellement affichée du ScrollView, mesurée dans la même mise en page que la hauteur totale.
+    @State private var scrollFrameHeight: CGFloat = 0
+    /// Hauteur du panneau entier, mesurée.
+    @State private var totalHeight: CGFloat = 0
+
+    /// Hauteur imposée au défilement ; nil quand aucun ScrollView n'est affiché (cartes compactes, aucun écran).
+    private var scrollHeight: CGFloat? {
+        guard hasScrollView else { return nil }
+        // Parties fixes = total − cadre du défilement, deux mesures d'une même mise en page.
+        let fixed = (scrollFrameHeight > 0 && totalHeight > scrollFrameHeight)
+            ? totalHeight - scrollFrameHeight : PanelLayout.defaultFixedHeight
+        return PanelLayout.visibleScrollHeight(fixedHeight: fixed, contentHeight: scrollContentHeight,
+                                               maxPanelHeight: Self.maxHeight)
+    }
+
+    /// Vrai quand l'écran sélectionné est dans un état qui montre le défilement.
+    private var hasScrollView: Bool {
+        guard let selected else { return false }
+        switch selected.connection {
+        case .connected, .unresponsive: return true
+        case .connecting: return selected.hasReadValues
+        case .disconnected, .asleep: return false
+        }
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -75,7 +104,8 @@ struct PanelContent: View {
             if let selected {
                 // Identité par écran : l'état local (rangée dépliée, source en attente de
                 // confirmation, saisie d'un profil) ne passe pas d'un écran à l'autre.
-                DisplaySection(display: selected)
+                DisplaySection(display: selected, scrollContentHeight: $scrollContentHeight,
+                               scrollFrameHeight: $scrollFrameHeight, scrollHeight: scrollHeight)
                     .id(selected.id)
             } else {
                 NoDisplayCard(hasScanned: hasScanned)
@@ -84,12 +114,42 @@ struct PanelContent: View {
         }
         .padding(12)
         .frame(width: Self.width)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { totalHeight = $0 }
+        // Un autre écran repart de zéro : pas de hauteur héritée de l'écran précédent.
+        .onChange(of: selected?.id) { _, _ in
+            scrollContentHeight = 0
+            scrollFrameHeight = 0
+        }
+    }
+}
+
+/// Calcul de la hauteur du défilement, pur (testable).
+enum PanelLayout {
+    /// Parties fixes présumées tant qu'elles ne sont pas mesurées (en-tête, pied, marges).
+    nonisolated static let defaultFixedHeight: CGFloat = 170
+    /// Hauteur de défilement minimale, pour ne jamais écraser le contenu.
+    nonisolated static let minScrollHeight: CGFloat = 120
+
+    /// Hauteur visible du défilement : celle du contenu, plafonnée pour que le panneau reste ≤ maxPanelHeight.
+    /// Contenu pas encore mesuré (≤ 0) : on part du plafond.
+    nonisolated static func visibleScrollHeight(fixedHeight: CGFloat, contentHeight: CGFloat,
+                                                maxPanelHeight: CGFloat) -> CGFloat {
+        let cap = max(minScrollHeight, maxPanelHeight - max(0, fixedHeight))
+        guard contentHeight > 0 else { return cap }
+        return min(contentHeight, cap)
     }
 }
 
 /// Partie centrale du panneau selon l'état de connexion de l'écran.
+/// En-tête fixe en haut ; le reste (profils, curseurs, rangées) défile dans un ScrollView.
 private struct DisplaySection: View {
     let display: DisplayController
+    /// Hauteur naturelle du contenu défilant (remontée au parent).
+    @Binding var scrollContentHeight: CGFloat
+    /// Hauteur affichée du ScrollView (remontée au parent).
+    @Binding var scrollFrameHeight: CGFloat
+    /// Hauteur visible imposée au défilement.
+    let scrollHeight: CGFloat?
 
     var body: some View {
         switch display.connection {
@@ -105,8 +165,10 @@ private struct DisplaySection: View {
             }
         case .unresponsive(let reason):
             PanelHeader(display: display)
-            UnresponsiveCard(display: display, reason: reason)
-            SlidersModule(display: display, isFrozen: true)
+            scrolling {
+                UnresponsiveCard(display: display, reason: reason)
+                SlidersModule(display: display, isFrozen: true)
+            }
         case .disconnected:
             CompactStatusCard(display: display, kind: .disconnected)
         case .asleep:
@@ -117,9 +179,30 @@ private struct DisplaySection: View {
     @ViewBuilder
     private var connectedContent: some View {
         PanelHeader(display: display)
-        ProfilesModule(display: display)
-        SlidersModule(display: display, isFrozen: false)
-        SettingsRowsModule(display: display)
+        scrolling {
+            ProfilesModule(display: display)
+            SlidersModule(display: display, isFrozen: false)
+            SettingsRowsModule(display: display)
+        }
+    }
+
+    /// Modules dans un ScrollView à hauteur bornée : épouse le contenu s'il est court, défile sinon.
+    /// Barres de défilement système (apparaissent au défilement), contenu sans marge de rebond inutile.
+    private func scrolling<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                content()
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scrollContentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: scrollHeight)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scrollFrameHeight = $0 }
+        // Le ScrollView disparaît (carte compacte, autre état) : on oublie ses mesures.
+        .onDisappear {
+            scrollContentHeight = 0
+            scrollFrameHeight = 0
+        }
     }
 }
 
