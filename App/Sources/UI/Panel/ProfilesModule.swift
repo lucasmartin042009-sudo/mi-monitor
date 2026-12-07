@@ -107,7 +107,8 @@ struct ProfilesModule: View {
         }
         .font(.system(size: 11))
         .foregroundStyle(.secondary)
-        .lineLimit(1)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 9, style: .continuous))

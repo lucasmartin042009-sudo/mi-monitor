@@ -318,7 +318,8 @@ struct SettingsProfileEditor: View {
 
             // HDR de macOS (avec baisse de fréquence si l'écran l'exige).
             if sourceDisplay?.canUseHDR == true || p.settings.hdr != nil {
-                Picker("HDR", selection: profile.settings.hdr) {
+                Picker("HDR", selection: Binding(get: { profile.wrappedValue.settings.hdr },
+                                                 set: { profile.wrappedValue.settings.setHDR($0) })) {
                     Text("Ne pas modifier").tag(Bool?.none)
                     Text("Activé").tag(Optional(true))
                     Text("Désactivé").tag(Optional(false))
@@ -326,10 +327,11 @@ struct SettingsProfileEditor: View {
             }
 
             // Réglages propres au modèle de l'écran visé (espace couleur, overdrive, mode jeu…).
-            ForEach(sourceDisplay?.quirks.vendorSettings ?? []) { setting in
+            // « Mode HDR » : seulement si le profil fixe aussi le HDR (ses valeurs dépendent de la banque).
+            ForEach((sourceDisplay?.quirks.vendorSettings ?? []).filter { $0.hdrOptions == nil || p.settings.hdr != nil }) { setting in
                 Picker(setting.title, selection: vendorChoice(setting)) {
                     Text("Ne pas modifier").tag(UInt16?.none)
-                    ForEach(setting.options, id: \.value) { Text($0.title).tag(Optional($0.value)) }
+                    ForEach(setting.options(hdr: p.settings.hdr == true), id: \.value) { Text($0.title).tag(Optional($0.value)) }
                 }
             }
 

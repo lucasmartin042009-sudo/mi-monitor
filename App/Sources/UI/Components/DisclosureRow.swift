@@ -28,13 +28,16 @@ struct DisclosureRow<Expanded: View>: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title)
                             .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
                         if let subtitle {
                             Text(subtitle)
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    .layoutPriority(1)
                     Spacer(minLength: 6)
                     if let value {
                         Text(value)

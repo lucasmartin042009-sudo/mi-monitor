@@ -22,6 +22,16 @@ struct ProfileSettings: Codable, Equatable, Sendable {
     /// HDR de macOS : vrai = activé, faux = désactivé, nil = ne pas modifier (champ ajouté le 7 déc.).
     var hdr: Bool?
 
+    /// Fixe le HDR du profil. Les réglages dépendant du HDR (« Mode HDR ») sont retirés dès que le HDR change :
+    /// leurs valeurs et libellés diffèrent entre SDR et HDR.
+    mutating func setHDR(_ new: Bool?) {
+        guard new != hdr else { return }
+        hdr = new
+        guard var v = vendor else { return }
+        for id in DisplayQuirks.hdrDependentSettingIDs { v[id] = nil }
+        vendor = v.isEmpty ? nil : v
+    }
+
     /// Résumé court, ex. « 6500 K · lum. 45 % · contraste 70 ».
     var summary: String {
         var parts: [String] = []
@@ -35,7 +45,7 @@ struct ProfileSettings: Codable, Equatable, Sendable {
         }
         if let hdr { parts.append(hdr ? "HDR" : "SDR") }
         for (id, value) in (vendor ?? [:]).sorted(by: { $0.key < $1.key }) {
-            if let label = DisplayQuirks.shortLabel(settingID: id, value: value) { parts.append(label) }
+            if let label = DisplayQuirks.shortLabel(settingID: id, value: value, hdr: hdr == true) { parts.append(label) }
         }
         if let brightness { parts.append("lum. \(brightness) %") }
         if let contrast { parts.append("contraste \(contrast)") }
@@ -127,6 +137,11 @@ final class ProfileStore {
                (g.red, g.green, g.blue) != (display.redGain, display.greenGain, display.blueGain) { return false }
             // Réglages propres au modèle (espace couleur, overdrive…) : comparés seulement s'ils sont lus.
             for (id, value) in s.vendor ?? [:] {
+                // « Mode HDR » : comparé seulement si le profil fixe le HDR et que macOS est dans cet état.
+                if let setting = display.quirks.vendorSettings.first(where: { $0.id == id }),
+                   !display.vendorBankMatches(setting, profileHDR: s.hdr) { continue }
+                // Réglage verrouillé par l'écran dans l'état final du profil (ex. Game Color en sRGB) : non comparé.
+                if display.vendorLockedByProfile(id, vendor: s.vendor, profileHDR: s.hdr) { continue }
                 if let current = display.vendorValues[id], current != value { return false }
             }
             if let hdr = s.hdr, display.canUseHDR, hdr != display.hdrEnabled { return false }

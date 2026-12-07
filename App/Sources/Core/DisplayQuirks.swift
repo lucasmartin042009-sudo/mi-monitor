@@ -27,11 +27,21 @@ nonisolated enum DisplayQuirks {
         var code: Code
         /// Valeurs proposées (seules celles identifiées avec certitude).
         var options: [Option]
+        /// Valeurs proposées quand macOS envoie du HDR (l'écran change de banque et de libellés) ; nil : les mêmes.
+        var hdrOptions: [Option]? = nil
+        /// Réglage continu (ex. Game Color 0…20) : une plage au lieu d'une liste ; les valeurs en sont déduites.
+        var range: ClosedRange<UInt16>? = nil
         /// Silence de l'écran après l'écriture (s).
         var quiet: TimeInterval?
 
-        func title(for value: UInt16) -> String {
-            options.first { $0.value == value }?.title ?? "Valeur \(value)"
+        /// Valeurs proposées selon que le HDR de macOS est actif.
+        func options(hdr: Bool) -> [Option] {
+            if let range { return range.map { Option(value: $0, title: "\($0)") } }
+            return hdr ? (hdrOptions ?? options) : options
+        }
+
+        func title(for value: UInt16, hdr: Bool = false) -> String {
+            options(hdr: hdr).first { $0.value == value }?.title ?? "Valeur \(value)"
         }
     }
 
@@ -123,7 +133,9 @@ nonisolated enum DisplayQuirks {
     ///  • codes étendus identifiés en changeant le réglage dans le menu de l'écran puis en relisant :
     ///      E2 A0 20 = espace couleur (0 natif, 2 sRGB, 4 DCI-P3 — 4 identifié dans le manuel AOC),
     ///      F8 E1 51 = overdrive (0 Normal, 1 Fast, 2 Faster, 3 Fastest ; 4 Extreme grisé) ;
-    ///    la gradation locale et le mode HDR n'ont aucun code (menu de l'écran uniquement) ;
+    ///      F8 E1 52 = mode HDR du menu (cf. hdrMode) ;
+    ///      F8 E1 57 = Game Color 0…20 (10 neutre ; verrouillé en sRGB / DCI-P3 et hors mode HDR Désactivé) ;
+    ///    la gradation locale n'a aucun code (menu de l'écran uniquement) ;
     ///  • veille 0xD6 bloquée par prudence (non testée ; le Mi Monitor s'y perdait, cf. miMonitor).
     static let aocU27G4XM: Profile = {
         var t = DDCTiming()
@@ -144,6 +156,20 @@ nonisolated enum DisplayQuirks {
                               code: .extended([0xF8, 0xE1, 0x51]),
                               options: [.init(value: 0, title: "Normal"), .init(value: 1, title: "Fast"),
                                         .init(value: 2, title: "Faster"), .init(value: 3, title: "Fastest")], quiet: nil),
+                // F8 E1 52 : « Mode HDR » du menu (mesuré le 7 déc.). En SDR : max 3, 0 Désactivé, 1 HDR Image
+                // (relu 1 pour la simulation HDR), 2 HDR Film, 3 HDR Jeu. Signal HDR : l'item devient « HDR » (max 4),
+                // DisplayHDR s'insère en 1 (vu sur le Q27G41XMN2, non vérifié sur ce modèle).
+                VendorSetting(id: "hdrMode", title: "Mode HDR", symbol: "sun.max",
+                              code: .extended([0xF8, 0xE1, 0x52]),
+                              options: [.init(value: 0, title: "Désactivé"), .init(value: 1, title: "HDR Image"),
+                                        .init(value: 2, title: "HDR Film"), .init(value: 3, title: "HDR Jeu")],
+                              hdrOptions: [.init(value: 0, title: "Désactivé"), .init(value: 1, title: "DisplayHDR"),
+                                           .init(value: 2, title: "HDR Image"), .init(value: 3, title: "HDR Film"),
+                                           .init(value: 4, title: "HDR Jeu")],
+                              quiet: nil),
+                // F8 E1 57 = Game Color, plage 0…20 (lu le 7 déc. : 10, max 20 ; 10 = neutre). Écriture non vérifiée.
+                VendorSetting(id: "gameColor", title: "Couleur jeu", symbol: "paintbrush.pointed",
+                              code: .extended([0xF8, 0xE1, 0x57]), options: [], range: 0...20, quiet: nil),
                 VendorSetting(id: "gameMode", title: "Mode jeu", symbol: "gamecontroller",
                               code: .standard(0xDC),
                               options: [.init(value: 0, title: "Standard")]
@@ -164,16 +190,34 @@ nonisolated enum DisplayQuirks {
 
     /// Libellé court d'une valeur de réglage propre à un modèle, pour les résumés de profils
     /// (« sRGB », « OD Faster »…). nil : rien à afficher (valeur neutre ou inconnue).
-    static func shortLabel(settingID id: String, value: UInt16) -> String? {
+    static func shortLabel(settingID id: String, value: UInt16, hdr: Bool = false) -> String? {
         let known = [miMonitor, aocU27G4XM].flatMap(\.vendorSettings)
         guard let setting = known.first(where: { $0.id == id }) else { return nil }
-        let title = setting.title(for: value)
+        let title = setting.title(for: value, hdr: hdr)
         switch id {
+        case "hdrMode": return value == 0 ? "Mode HDR désactivé" : title
         case "gamut": return value == 0 ? "gamut natif" : title
         case "overdrive": return "OD \(title)"
         case "gameMode": return value == 0 ? nil : title
         default: return "\(setting.title) \(title)"
         }
+    }
+
+    /// Clés des réglages dont les valeurs dépendent du HDR de macOS (« hdrMode »).
+    static let hdrDependentSettingIDs: [String] = [miMonitor, aocU27G4XM].flatMap(\.vendorSettings)
+        .filter { $0.hdrOptions != nil }.map(\.id)
+
+    /// Raison pour laquelle l'écran verrouille un réglage dans l'état donné (nil : modifiable). Selon le manuel AOC,
+    /// Game Color est verrouillé en espace couleur sRGB (2) ou DCI-P3 (4) et quand le mode HDR n'est pas Désactivé.
+    static func lockNote(settingID id: String, values: [String: UInt16]) -> String? {
+        guard id == "gameColor" else { return nil }
+        if let gamut = values["gamut"], gamut == 2 || gamut == 4 {
+            return "Verrouillé en sRGB et DCI-P3 : passez l'espace couleur sur Natif."
+        }
+        if let hdrMode = values["hdrMode"], hdrMode != 0 {
+            return "Verrouillé tant que le mode HDR n'est pas désactivé."
+        }
+        return nil
     }
 
     /// Réglages de temporisation DDC adaptés à l'écran identifié.

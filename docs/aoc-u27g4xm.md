@@ -75,3 +75,29 @@ sursaturées. D'où le profil « Retouche » : espace couleur sRGB, overdrive No
 - Gradation locale : Désactivée / Faible / Moyen / Fort. Espace couleur sRGB ou DCI-P3 : contraste, gamma et
   mode HDR verrouillés.
 - Touche de raccourci utilisateur du joystick : « Double résol. » (Dual Mode) par défaut.
+
+## Codes DDC étendus (F8 E1 xx)
+
+Lecture par la requête étendue (opcode 01, code sur 3 octets) : réponse courant / max.
+
+- **F8 E1 52 = « Mode HDR » du menu** (mesuré le 7 déc. 2026). En SDR, max 3 : 0 Désactivé, 1 HDR Image
+  (simulation HDR du menu, relu 1), 2 HDR Film, 3 HDR Jeu. Écriture 0 par l'écriture étendue (opcode 03) :
+  le menu a affiché Désactivé. Quand macOS envoie du HDR, l'item devient « HDR » (autre banque, max 4) :
+  0 Désactivé, 1 DisplayHDR, 2 HDR Image, 3 HDR Film, 4 HDR Jeu (vu sur le Q27G41XMN2, **non vérifié sur
+  l'U27G4XM**). Le max lu n'est pas fiable pour deviner la banque (une fois relu 7, courant 1, de façon transitoire,
+  puis revenu à 3 / 0 en SDR) : l'app choisit les libellés selon l'état HDR de macOS, n'utilise le max que comme
+  borne d'écriture, et relit ~1 s après chaque bascule HDR. D'autres outils attendent ≥ 120 ms entre deux accès au bus et ~600 ms avant de relire le mode
+  HDR ; certaines écritures sont perdues (→ relecture et un renvoi).
+
+Codes issus de sources publiques (github.com/Efimother/aoc-monitor-profiles, ManishModak/aocctl,
+leoheiz/AOC-GMenu-Linux, Glitchr/aoc-q27g41xmn2-hdr), **non vérifiés sur l'U27G4XM** :
+
+| Code | Réglage | Remarque |
+|---|---|---|
+| F8 E1 11 | Eco Mode | non vérifié sur l'U27G4XM |
+| F8 E1 12 | Gamma | non vérifié sur l'U27G4XM (annoncé dans les capacités : 00–04) |
+| F8 E1 13 | DCR (contraste dynamique) | non vérifié sur l'U27G4XM |
+| F8 E1 57 | Game Color | **Vérifié le 7 déc. sur l'U27G4XM** : 0–20, lu 10 (max 20, 10 = neutre) ; mode HDR du menu Désactivé : écrire 15 affiche 15 dans le menu ; mode HDR actif : le registre accepte 15 mais le menu reste à 10 (verrou confirmé). Verrouillé aussi en sRGB / DCI-P3 (manuel). |
+| F8 E1 58 | Shadow Control | non vérifié sur l'U27G4XM |
+| F8 E1 59 | Low Blue | non vérifié sur l'U27G4XM |
+| F8 E1 5B | Compteur d'images | non vérifié sur l'U27G4XM |

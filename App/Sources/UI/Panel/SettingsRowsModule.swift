@@ -80,7 +80,8 @@ struct SettingsRowsModule: View {
     /// « sRGB · Faster » replié.
     private func pictureValue(_ settings: [DisplayQuirks.VendorSetting]) -> String {
         let hdr = (display.refreshRate.map { ["\($0) Hz"] } ?? []) + (display.canUseHDR && display.hdrEnabled ? ["HDR"] : [])
-        return (hdr + settings.compactMap { s in display.vendorValues[s.id].map { s.title(for: $0) } })
+        // « Mode HDR » à 0 (Désactivé) : valeur neutre, non affichée replié.
+        return (hdr + settings.filter { $0.range == nil && !($0.id == "hdrMode" && display.vendorValues[$0.id] == 0) }.compactMap { s in display.vendorValues[s.id].map { s.title(for: $0, hdr: display.options(for: s).count > s.options.count) } })
             .filter { $0 != "Standard" }.joined(separator: " · ")
     }
 
@@ -446,7 +447,9 @@ private struct FollowMacBookRow: View {
                 Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .layoutPriority(1)
             Spacer(minLength: 6)
             Toggle("Suivre le MacBook", isOn: Binding(
                 get: { model.settings.followsMacBook(display.id) },
@@ -485,7 +488,9 @@ private struct BlackoutRow: View {
                 Text(isOn ? "Cliquez sur l'écran noir pour rallumer" : "Écran noir, charge maintenue · \(HotKeyCenter.blackoutCombo.display)")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .layoutPriority(1)
             Spacer(minLength: 6)
             Toggle("Mode noir", isOn: Binding(
                 get: { model.blackout.isActive(display) },
@@ -508,6 +513,42 @@ private struct BlackoutRow: View {
 
 // MARK: - Image (réglages propres au modèle)
 
+/// Réglage continu par pas de 1 (Game Color 0…20) : la valeur n'est envoyée qu'au relâchement du curseur.
+private struct VendorRangeSlider: View {
+    let display: DisplayController
+    let setting: DisplayQuirks.VendorSetting
+    let range: ClosedRange<UInt16>
+    let locked: Bool
+    @State private var draft: Double?
+    @State private var isEditing = false
+
+    var body: some View {
+        let current = Double(display.vendorValues[setting.id] ?? range.lowerBound)
+        HStack(spacing: 8) {
+            // Au glisser : brouillon, envoyé au relâchement. Hors glisser (clavier, VoiceOver) : envoyé tout de suite.
+            Slider(value: Binding(get: { draft ?? current },
+                                  set: { newValue in
+                                      if isEditing { draft = newValue } else { send(newValue) }
+                                  }),
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: 1) { editing in
+                isEditing = editing
+                if !editing, let value = draft { send(value) }
+            }
+            .onChange(of: display.vendorValues[setting.id]) { draft = nil }
+            .onChange(of: locked) { draft = nil }
+            .accessibilityLabel(setting.title)
+            Text("\(Int((draft ?? current).rounded()))")
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .frame(width: 24, alignment: .trailing)
+        }
+    }
+
+    private func send(_ value: Double) {
+        draft = nil
+        display.setVendor(setting, value: UInt16(value.rounded()))
+    }
+}
+
 /// Espace couleur, overdrive, mode jeu… : réglages identifiés par mesure sur ce modèle (DisplayQuirks).
 private struct VendorSettingsSection: View {
     let display: DisplayController
@@ -519,24 +560,38 @@ private struct VendorSettingsSection: View {
             if display.canUseHDR { HDRToggle(display: display) }
             ForEach(settings) { setting in
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(setting.title, systemImage: setting.symbol)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    let options = display.displayOptions(for: setting)
+                    let lock = display.lockNote(for: setting)
                     let binding = Binding<UInt16>(
-                        get: { display.vendorValues[setting.id] ?? setting.options.first?.value ?? 0 },
+                        get: { display.vendorValues[setting.id] ?? options.first?.value ?? 0 },
                         set: { display.setVendor(setting, value: $0) })
-                    if setting.options.count <= 4 {
+                    if let range = setting.range {
+                        settingLabel(setting)
+                        VendorRangeSlider(display: display, setting: setting, range: range, locked: lock != nil)
+                            .disabled(lock != nil)
+                        if let lock {
+                            Text(lock).font(.system(size: 11)).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else if options.count <= 3 {
+                        // Jusqu'à trois libellés courts : segments (ils tiennent dans la largeur du panneau).
+                        settingLabel(setting)
                         Picker(setting.title, selection: binding) {
-                            ForEach(setting.options, id: \.value) { Text($0.title).tag($0.value) }
+                            ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
                     } else {
-                        Picker(setting.title, selection: binding) {
-                            ForEach(setting.options, id: \.value) { Text($0.title).tag($0.value) }
+                        // Plus de trois valeurs : menu (titre à gauche, valeur à droite), jamais plus large que le panneau.
+                        HStack(spacing: 8) {
+                            settingLabel(setting)
+                            Spacer(minLength: 6)
+                            Picker(setting.title, selection: binding) {
+                                ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
                         }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
                     }
                 }
             }
@@ -549,6 +604,15 @@ private struct VendorSettingsSection: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+}
+
+extension VendorSettingsSection {
+    func settingLabel(_ setting: DisplayQuirks.VendorSetting) -> some View {
+        Label(setting.title, systemImage: setting.symbol)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 }
 
@@ -601,7 +665,6 @@ private struct RefreshPicker: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .fixedSize()
             .disabled(display.refreshSwitching)
         }
     }

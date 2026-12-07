@@ -193,6 +193,9 @@ private struct DisplaySection: View {
             VStack(spacing: 10) {
                 content()
             }
+            // Contenu borné à la largeur du défilement : sans cela, un texte sur une ligne ou un contrôle
+            // large élargirait le contenu au-delà du panneau (bords rognés).
+            .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scrollContentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)

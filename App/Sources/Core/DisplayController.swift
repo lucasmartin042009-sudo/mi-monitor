@@ -224,6 +224,8 @@ final class DisplayController: Identifiable {
         }
         access = worker
         accessGeneration += 1
+        hdrRereadTask?.cancel()
+        forgetHDRBank()
         guard connection != .asleep else { return }
         // Écran retrouvé après avoir été déclaré débranché : on repasse en « Connexion… » AVANT de relire.
         // Sinon refresh() jette chaque résultat (isStillCurrent refuse l'état .disconnected) et l'écran
@@ -237,6 +239,8 @@ final class DisplayController: Identifiable {
         cancelRecovery()
         access = nil
         accessGeneration += 1
+        hdrRereadTask?.cancel()
+        forgetHDRBank()
         displayID = nil
         connection = .disconnected
     }
@@ -250,6 +254,68 @@ final class DisplayController: Identifiable {
     private(set) var vendorValues: [String: UInt16] = [:]
     /// Réglages propres au modèle dont une écriture est en cours (la relecture ne les écrase pas).
     private var vendorWriting: Set<String> = []
+    /// Maximum lu des réglages en code étendu : garde-fou des écritures uniquement (jamais au-dessus).
+    /// Il ne dit PAS quelle banque est active (F8 E1 52 a relu max 3 puis max 7 en SDR, le 7 déc.).
+    private var vendorMaxima: [String: UInt16] = [:]
+    /// Relecture différée des réglages dépendant du HDR (une seule à la fois).
+    private var hdrRereadTask: Task<Void, Never>?
+
+    /// Valeurs proposées pour un réglage : libellés HDR si macOS envoie du HDR, SDR sinon.
+    func options(for setting: DisplayQuirks.VendorSetting) -> [DisplayQuirks.VendorSetting.Option] {
+        setting.options(hdr: hdrEnabled)
+    }
+
+    /// Valeurs à afficher : celles de `options(for:)`, plus la valeur lue si elle n'y figure pas
+    /// (« Valeur n », pour ne pas laisser le sélecteur vide).
+    func displayOptions(for setting: DisplayQuirks.VendorSetting) -> [DisplayQuirks.VendorSetting.Option] {
+        let known = options(for: setting)
+        guard let v = vendorValues[setting.id], !known.contains(where: { $0.value == v }) else { return known }
+        return known + [.init(value: v, title: setting.title(for: v, hdr: hdrEnabled))]
+    }
+
+    /// Valeurs des réglages une fois `vendor` (celui d'un profil, de HDR `profileHDR`) appliqué : les réglages
+    /// dépendant du HDR ne comptent que si le profil fixe le HDR et que macOS est dans ce même état.
+    func finalVendorValues(merging vendor: [String: UInt16]?, profileHDR: Bool?) -> [String: UInt16] {
+        var final = vendorValues
+        for (id, value) in vendor ?? [:] {
+            if let setting = quirks.vendorSettings.first(where: { $0.id == id }),
+               !vendorBankMatches(setting, profileHDR: profileHDR) { continue }
+            final[id] = value
+        }
+        return final
+    }
+
+    /// Un réglage dépendant du HDR (« Mode HDR ») n'a de sens dans un profil que si le profil fixe aussi le HDR
+    /// et que macOS est dans cet état.
+    func vendorBankMatches(_ setting: DisplayQuirks.VendorSetting, profileHDR: Bool?) -> Bool {
+        guard setting.hdrOptions != nil else { return true }
+        return profileHDR == hdrEnabled
+    }
+
+    /// Le profil (`vendor`, `profileHDR`) laisse-t-il ce réglage verrouillé par l'écran dans son état final ?
+    func vendorLockedByProfile(_ id: String, vendor: [String: UInt16]?, profileHDR: Bool?) -> Bool {
+        DisplayQuirks.lockNote(settingID: id, values: finalVendorValues(merging: vendor, profileHDR: profileHDR)) != nil
+    }
+
+    /// Pourquoi l'écran verrouille ce réglage dans l'état actuel (nil : modifiable).
+    func lockNote(for setting: DisplayQuirks.VendorSetting) -> String? {
+        DisplayQuirks.lockNote(settingID: setting.id, values: vendorValues)
+    }
+
+    /// Banque de l'écran pour ce réglage : max lu (4 : HDR, 3 : SDR), à défaut le HDR de macOS.
+    private func currentBankIsHDR(_ setting: DisplayQuirks.VendorSetting) -> Bool {
+        vendorMaxima[setting.id].map { $0 >= UInt16(setting.hdrOptions?.count ?? 0) - 1 } ?? hdrEnabled
+    }
+
+    /// Un réglage dépendant du HDR (« Mode HDR ») n'a de sens dans un profil que si le profil fixe aussi le HDR
+    /// et que la banque de l'écran correspond. `requireRead` : exige en plus que la banque ait été relue
+    /// (comparaison du profil actif).
+    func vendorBankMatches(_ setting: DisplayQuirks.VendorSetting, profileHDR: Bool?, requireRead: Bool = false) -> Bool {
+        guard setting.hdrOptions != nil else { return true }
+        guard let profileHDR else { return false }
+        if requireRead && vendorMaxima[setting.id] == nil { return false }
+        return currentBankIsHDR(setting) == profileHDR
+    }
 
     // MARK: HDR de macOS
 
@@ -271,15 +337,43 @@ final class DisplayController: Identifiable {
         hdrSwitching = true
         defer { hdrSwitching = false }
         let ok = await Task.detached(priority: .userInitiated) { DisplayHDR.set(displayID, enabled: enabled) }.value
-        hdrEnabled = DisplayHDR.isEnabled(displayID)
+        updateHDRFlag(DisplayHDR.isEnabled(displayID))
         refreshModeState()   // le HDR a pu abaisser (ou rétablir) la fréquence
         if !ok { failedOperation = enabled ? "Activation du HDR" : "Désactivation du HDR" }
         return ok
     }
 
+    /// Enregistre l'état HDR de macOS. S'il change (ici ou ailleurs, ex. Réglages Système), l'écran passe sur
+    /// une autre banque de réglages : on oublie le max lu et on relit « Mode HDR » après un délai.
+    func updateHDRFlag(_ enabled: Bool) {
+        guard enabled != hdrEnabled else { return }
+        hdrEnabled = enabled
+        forgetHDRBank()
+        hdrRereadTask?.cancel()
+        hdrRereadTask = Task { [weak self] in await self?.rereadHDRDependentVendor(after: .seconds(1)) }
+    }
+
+    private func forgetHDRBank() {
+        for setting in quirks.vendorSettings where setting.hdrOptions != nil { vendorMaxima[setting.id] = nil }
+    }
+
+    /// Relit les réglages dont les valeurs dépendent du HDR (« Mode HDR »), après le délai de resynchronisation.
+    /// Abandonne si la tâche est annulée, si l'écran a été rattaché / débranché / mis en veille entre-temps,
+    /// ou si une écriture du réglage est en cours.
+    func rereadHDRDependentVendor(after delay: Duration) async {
+        let generation = accessGeneration
+        try? await Task.sleep(for: delay)
+        func stillValid() -> Bool { !Task.isCancelled && generation == accessGeneration && connection.isUsable }
+        guard stillValid(), let access else { return }
+        for setting in quirks.vendorSettings where setting.hdrOptions != nil && !vendorWriting.contains(setting.id) {
+            guard let v = try? await readVendor(setting, access: access) else { continue }
+            if stillValid() && !vendorWriting.contains(setting.id) { vendorValues[setting.id] = v }
+        }
+    }
+
     /// Relit l'état HDR (après un changement fait ailleurs, ex. Réglages Système).
     func refreshHDRState() {
-        if let displayID { hdrEnabled = DisplayHDR.isEnabled(displayID) }
+        if let displayID { updateHDRFlag(DisplayHDR.isEnabled(displayID)) }
         refreshModeState()
     }
 
@@ -306,13 +400,14 @@ final class DisplayController: Identifiable {
         try? await Task.sleep(for: .seconds(1))
         refreshModeState()
         // En HDR au-delà de ce que la liaison accepte, macOS coupe le HDR : on relit son état.
-        hdrEnabled = DisplayHDR.isEnabled(displayID)
+        updateHDRFlag(DisplayHDR.isEnabled(displayID))
         if !ok { failedOperation = "Changement de fréquence" }
         return ok
     }
 
     /// Règle un réglage propre au modèle (espace couleur, overdrive, mode jeu…).
     func setVendor(_ setting: DisplayQuirks.VendorSetting, value: UInt16) {
+        guard lockNote(for: setting) == nil else { return }   // verrouillé par l'écran : l'écriture serait ignorée
         vendorValues[setting.id] = value
         vendorWriting.insert(setting.id)
         Task { [weak self] in await self?.writeVendor(setting, value: value) }
@@ -321,6 +416,13 @@ final class DisplayController: Identifiable {
     private func writeVendor(_ setting: DisplayQuirks.VendorSetting, value: UInt16) async {
         defer { vendorWriting.remove(setting.id) }
         guard let access else { return }
+        // Jamais au-dessus du maximum annoncé par l'écran, ni sur un réglage qu'il verrouille.
+        let overMax = vendorMaxima[setting.id].map { value > $0 } ?? false
+        if overMax || lockNote(for: setting) != nil {
+            // Refusé : on relit la vraie valeur plutôt que de garder celle affichée par anticipation.
+            if let v = try? await readVendor(setting, access: access) { vendorValues[setting.id] = v }
+            return
+        }
         do {
             switch setting.code {
             case .standard(let code): try await access.write(code, value: value)
@@ -350,8 +452,11 @@ final class DisplayController: Identifiable {
 
     private func readVendor(_ setting: DisplayQuirks.VendorSetting, access: DDCAccess) async throws -> UInt16 {
         switch setting.code {
-        case .standard(let code): try await access.read(code).current
-        case .extended(let code): try await access.readExtended(code).current
+        case .standard(let code): return try await access.read(code).current
+        case .extended(let code):
+            let v = try await access.readExtended(code)
+            vendorMaxima[setting.id] = v.maximum
+            return v.current
         }
     }
 
@@ -610,10 +715,14 @@ final class DisplayController: Identifiable {
         func accepts(_ control: Control) -> Bool { !hasReadValues || supportedControls.contains(control) }
         // Réglages propres au modèle : envoyés un par un, dans l'ordre (espace couleur d'abord), puis relus ;
         // un réglage perdu (écran encore occupé) est renvoyé une fois (constaté le 7 déc. : overdrive perdu).
-        let wanted: [(DisplayQuirks.VendorSetting, UInt16)] = quirks.vendorSettings.compactMap { setting in
-            guard let value = settings.vendor?[setting.id], setting.options.contains(where: { $0.value == value }) else { return nil }
+        let requested: [(DisplayQuirks.VendorSetting, UInt16)] = quirks.vendorSettings.compactMap { setting in
+            guard let value = settings.vendor?[setting.id],
+                  vendorBankMatches(setting, profileHDR: settings.hdr),
+                  setting.options(hdr: settings.hdr == true).contains(where: { $0.value == value }) else { return nil }
             return (setting, value)
         }
+        // Un réglage que l'écran verrouille dans l'état final du profil (ex. Game Color en sRGB) est ignoré.
+        let wanted = requested.filter { !vendorLockedByProfile($0.0.id, vendor: settings.vendor, profileHDR: settings.hdr) }
         if !wanted.isEmpty {
             for (setting, value) in wanted { vendorValues[setting.id] = value; vendorWriting.insert(setting.id) }
             Task { [weak self] in await self?.applyVendorSequence(wanted) }
