@@ -33,6 +33,7 @@ valeurs parasites qui changent d'une lecture à l'autre : le balayage n'isole au
 plausibles (`E2A045` 0–3, `F8E159` 0–4…) n'ont pas bougé. Constat utile : **activer la gradation locale repasse
 l'écran en gamut natif** (elle est incompatible avec le mode sRGB), et chaque gamut a sa propre banque de réglages
 (luminosité, préréglage, gains). Pas d'écriture à l'aveugle dans les sous-codes inconnus (risque de réglage bloqué).
+**Gradation locale (3ᵉ recherche, 7 déc.)** : app fermée, 3 lectures complètes par état (256 codes VCP standard + `E2 A0 xx` + `F8 E1 xx`, les deux seules familles étendues annoncées). Les 554 codes répondent et sont **parfaitement stables** d'une lecture à l'autre (le bruit des recherches précédentes venait de l'app qui lisait en même temps). Entre « Désactivée » et « Faible » : **aucune différence**. La gradation locale n'est pas lisible en DDC ; une commande en écriture seule n'est pas exclue, mais elle n'est pas cherchée à l'aveugle.
 ⚠️ Ne pas balayer pendant que l'app interroge l'écran : les réponses se mélangent (l'app passe « ne répond pas »).
 
 ## HDR de macOS
