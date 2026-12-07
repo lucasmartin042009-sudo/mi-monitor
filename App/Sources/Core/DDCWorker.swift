@@ -7,6 +7,7 @@
 // ancienne relecture est encore en cours quand un nouveau balayage rattache l'écran.
 
 import Dispatch
+import Foundation
 import DDCKit
 
 /// Abstraction testable de l'accès DDC (le contrôleur ne voit que ce protocole).
@@ -14,6 +15,19 @@ nonisolated protocol DDCAccess: Sendable {
     func read(_ code: UInt8) async throws -> VCPValue
     func write(_ code: UInt8, value: UInt16) async throws
     func capabilities() async throws -> Capabilities
+    /// Codes étendus fabricant sur 3 octets (réglages propres à un modèle, cf. DisplayQuirks.VendorSetting).
+    func readExtended(_ code: [UInt8]) async throws -> VCPValue
+    func writeExtended(_ code: [UInt8], value: UInt16, quiet: TimeInterval?) async throws
+}
+
+extension DDCAccess {
+    /// Par défaut (écrans simulés des tests) : codes étendus non pris en charge.
+    func readExtended(_ code: [UInt8]) async throws -> VCPValue {
+        throw DDCError.noResponse(lastError: "codes étendus non pris en charge")
+    }
+    func writeExtended(_ code: [UInt8], value: UInt16, quiet: TimeInterval?) async throws {
+        throw DDCError.noResponse(lastError: "codes étendus non pris en charge")
+    }
 }
 
 actor DDCWorker: DDCAccess {
@@ -37,6 +51,14 @@ actor DDCWorker: DDCAccess {
 
     func read(_ code: UInt8) throws -> VCPValue {
         try device.read(code)
+    }
+
+    func readExtended(_ code: [UInt8]) throws -> VCPValue {
+        try device.readExtended(code)
+    }
+
+    func writeExtended(_ code: [UInt8], value: UInt16, quiet: TimeInterval?) throws {
+        try device.writeExtended(code, value: value, quiet: quiet)
     }
 
     func write(_ code: UInt8, value: UInt16) throws {

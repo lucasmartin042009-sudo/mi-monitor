@@ -20,6 +20,8 @@ donc pas distribuable sur l'App Store.
   Accessibilité.
 - **Mode noir** (⌃⌥⌘N ou bouton du panneau) : écran entièrement noir et rétroéclairage au minimum, **sans
   éteindre l'écran** — la charge USB-C du Mac et le DDC continuent. Un clic sur l'écran noir le rallume.
+- **Réglages propres au modèle** (rangée « Image ») : espace couleur, overdrive, mode jeu, quand ils ont été
+  identifiés pour l'écran (codes fabricant, cf. `DisplayQuirks`).
 - **Profils** enregistrables (globaux ou liés à un écran), avec raccourci clavier global facultatif.
 - **Synchronisation** de la luminosité avec l'écran du MacBook, écran par écran (avec écart réglable).
 - **Raccourcis (App Intents)** : « Régler la luminosité », « Obtenir la luminosité » (écran au choix), « Appliquer un profil ».
@@ -27,14 +29,16 @@ donc pas distribuable sur l'App Store.
 - **Erreurs** : écran débranché, DDC qui ne répond pas, veille ; rebranchement et réveil détectés automatiquement.
 
 Ce que le Mi Monitor sait faire (et ne pas faire) est mesuré dans [docs/etape0-bilan.md](docs/etape0-bilan.md) ;
-la conception multi-écran est dans [docs/multi-ecran.md](docs/multi-ecran.md).
+la conception multi-écran est dans [docs/multi-ecran.md](docs/multi-ecran.md) ; le second écran testé,
+l'AOC U27G4XM en HDMI, est mesuré dans [docs/aoc-u27g4xm.md](docs/aoc-u27g4xm.md).
 
 ### Testé en vrai (Mi Monitor, MacBook Pro M3 Pro, macOS 27)
 
 Curseurs luminosité / contraste / son, profils, sourdine simulée, confirmation de changement de source, touches de
 luminosité du clavier (pointeur sur l'écran externe ou sur le MacBook), synchro avec le MacBook (pause après réglage
 manuel, reprise), raccourcis clavier des profils, actions Raccourcis, inscription à l'ouverture de session.
-Testé aussi : mode noir (charge maintenue à 65 W). Veille DDC (0xD6) testée et **bloquée** pour le Mi Monitor :
+Testé sur l'AOC U27G4XM (HDMI) : profils « Retouche » / « Jeu » qui basculent espace couleur (sRGB / natif) et
+overdrive par codes fabricant identifiés. Testé aussi : mode noir (charge maintenue à 65 W). Veille DDC (0xD6) testée et **bloquée** pour le Mi Monitor :
 elle coupe la charge USB-C du Mac et l'écran ne se réveille plus qu'avec son bouton. Non testé : second écran réel.
 
 ## Prérequis
@@ -93,6 +97,9 @@ swift run ddctool get 10            # lit la luminosité
 swift run ddctool set 10 60         # écrit puis relit (mesure aussi le silence de l'écran)
 swift run ddctool sweep 62 7,8,9 80 # simule un curseur
 swift run ddctool seq 14=4,10=15 60 # écritures enchaînées sur plusieurs codes (comme un profil)
+swift run ddctool dump 1            # relit les 256 codes (comparer avant / après un réglage du menu)
+swift run ddctool xget 01E2A020 1   # lit un code étendu fabricant (3 octets)
+swift run ddctool xset E2A020 2 1   # écrit un code étendu fabricant puis le relit
 ```
 
 ## Architecture

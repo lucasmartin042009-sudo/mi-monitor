@@ -72,6 +72,50 @@ case "caps":
         fail("lecture des capacités : \(error)")
     }
 
+case "xget":
+    // Expérimental, lecture seule : envoie une charge utile DDC brute (octets hexadécimaux) et affiche la réponse.
+    // ex. ddctool xget 01E2A006 1   → « Get VCP » d'un code étendu fabricant sur 3 octets.
+    guard args.count >= 2 else { fail("usage : ddctool xget <octets hex> [n]") }
+    let d = display(at: args.count > 2 ? Int(args[2]) ?? 0 : 0)
+    let hexs = Array(args[1])
+    let payload = stride(from: 0, to: hexs.count - 1, by: 2).compactMap { UInt8(String(hexs[$0...$0+1]), radix: 16) }
+    guard payload.first == DDCPacket.opGetVCP || payload.first == 0xF3 else { fail("xget n'envoie que des lectures (opcode 01)") }
+    let frame = DDCPacket.frame(payload: payload)
+    for _ in 0..<2 { _ = d.device.transport.write(frame); Thread.sleep(forTimeInterval: 0.01) }
+    Thread.sleep(forTimeInterval: 0.08)
+    let r = d.device.transport.read(count: 16)
+    print("envoyé " + frame.map { String(format: "%02X", $0) }.joined(separator: " ") + " → reçu "
+          + (r.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") } ?? "erreur"))
+
+case "xset":
+    // Expérimental : écrit un code étendu fabricant sur 3 octets (opcode 03) puis le relit.
+    // ex. ddctool xset F8E151 2 1   → overdrive de l'AOC U27G4XM sur « Faster ».
+    guard args.count >= 3, args[1].count == 6, let value = UInt16(args[2]) else { fail("usage : ddctool xset <code 6 hex> <valeur> [n]") }
+    let d = display(at: args.count > 3 ? Int(args[3]) ?? 0 : 0)
+    let c = Array(args[1])
+    let code = stride(from: 0, to: 6, by: 2).compactMap { UInt8(String(c[$0...$0+1]), radix: 16) }
+    guard code.count == 3 else { fail("code invalide") }
+    let frame = DDCPacket.frame(payload: [DDCPacket.opSetVCP] + code + [UInt8(value >> 8), UInt8(value & 0xFF)])
+    _ = d.device.transport.write(frame)
+    Thread.sleep(forTimeInterval: 0.3)
+    let get = DDCPacket.frame(payload: [DDCPacket.opGetVCP] + code)
+    _ = d.device.transport.write(get)
+    Thread.sleep(forTimeInterval: 0.08)
+    let r = d.device.transport.read(count: 12) ?? []
+    let current = r.count >= 10 ? Int(r[8]) << 8 | Int(r[9]) : -1
+    print("écrit " + frame.map { String(format: "%02X", $0) }.joined(separator: " ") + " → relu \(current)")
+
+case "dump":
+    // Relit les 256 codes VCP (y compris ceux du fabricant) : « code=valeur/max » par ligne.
+    // Sert à repérer un réglage du menu de l'écran : dump, changer le réglage, dump, comparer.
+    let d = display(at: args.count > 1 ? Int(args[1]) ?? 0 : 0)
+    d.device.timing.attempts = 2
+    for code in UInt8(0)...UInt8(255) where code != 0xF3 && code != 0x04 && code != 0x05 && code != 0x06 && code != 0x08 {
+        if let v = try? d.device.read(code) {
+            print(String(format: "%02X=%d/%d", code, v.current, v.maximum))
+        }
+    }
+
 case "probe":
     let d = display(at: args.count > 1 ? Int(args[1]) ?? 0 : 0)
     let codes: [UInt8] = [0x10, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x60, 0x62, 0x8D, 0xD6, 0x0C, 0x72, 0x87, 0xDC, 0xCA, 0xCC, 0xDF]

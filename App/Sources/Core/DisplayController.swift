@@ -244,6 +244,42 @@ final class DisplayController: Identifiable {
     /// Date de la dernière relecture complète réussie.
     private var lastRefresh = Date.distantPast
 
+    // MARK: Réglages propres au modèle
+
+    /// Valeurs lues des réglages propres au modèle (DisplayQuirks.VendorSetting), par clé.
+    private(set) var vendorValues: [String: UInt16] = [:]
+    /// Réglages propres au modèle dont une écriture est en cours (la relecture ne les écrase pas).
+    private var vendorWriting: Set<String> = []
+
+    /// Règle un réglage propre au modèle (espace couleur, overdrive, mode jeu…).
+    func setVendor(_ setting: DisplayQuirks.VendorSetting, value: UInt16) {
+        vendorValues[setting.id] = value
+        vendorWriting.insert(setting.id)
+        Task { [weak self] in await self?.writeVendor(setting, value: value) }
+    }
+
+    private func writeVendor(_ setting: DisplayQuirks.VendorSetting, value: UInt16) async {
+        defer { vendorWriting.remove(setting.id) }
+        guard let access else { return }
+        do {
+            switch setting.code {
+            case .standard(let code): try await access.write(code, value: value)
+            case .extended(let code): try await access.writeExtended(code, value: value, quiet: setting.quiet)
+            }
+        } catch {
+            // Écriture refusée : on relit la vraie valeur plutôt que d'afficher une valeur fausse.
+            failedOperation = "Écriture \(setting.title.lowercased())"
+            if let v = try? await readVendor(setting, access: access) { vendorValues[setting.id] = v }
+        }
+    }
+
+    private func readVendor(_ setting: DisplayQuirks.VendorSetting, access: DDCAccess) async throws -> UInt16 {
+        switch setting.code {
+        case .standard(let code): try await access.read(code).current
+        case .extended(let code): try await access.readExtended(code).current
+        }
+    }
+
     /// Relit les valeurs si la dernière lecture date de plus de `age` secondes (ouverture du panneau).
     func refreshIfStale(age: TimeInterval = 10) {
         guard connection.isUsable, Date().timeIntervalSince(lastRefresh) > age, applying.isEmpty else { return }
@@ -282,6 +318,10 @@ final class DisplayController: Identifiable {
                 for control in missing {
                     if let v = try? await access.read(control.code) { store(v, for: control) }
                 }
+            }
+            // Réglages propres au modèle (espace couleur, overdrive…) : relus au mieux.
+            for setting in quirks.vendorSettings where !vendorWriting.contains(setting.id) {
+                if let v = try? await readVendor(setting, access: access) { vendorValues[setting.id] = v }
             }
             // Capacités : lues une fois (~750 ms), gardées ensuite même après un rebranchement.
             if capabilities == nil, let caps = try? await access.capabilities() {
@@ -475,6 +515,12 @@ final class DisplayController: Identifiable {
     /// haut-parleur, par exemple) n'est pas écrit — sauf tant que rien n'a été lu, faute de savoir.
     func apply(_ settings: ProfileSettings) {
         func accepts(_ control: Control) -> Bool { !hasReadValues || supportedControls.contains(control) }
+        // Réglages propres au modèle en premier : changer d'espace couleur peut modifier le reste de l'image.
+        for setting in quirks.vendorSettings {
+            if let value = settings.vendor?[setting.id], setting.options.contains(where: { $0.value == value }) {
+                setVendor(setting, value: value)
+            }
+        }
         if let p = settings.colorPreset, availablePresets.contains(p) { setColorPreset(p) }
         if let b = settings.brightness, accepts(.brightness) { set(.brightness, percent: b) }
         if let c = settings.contrast, accepts(.contrast) { set(.contrast, percent: c) }
@@ -489,7 +535,8 @@ final class DisplayController: Identifiable {
     /// Instantané des valeurs courantes (création d'un profil depuis les réglages actuels).
     var currentSettings: ProfileSettings {
         ProfileSettings(colorPreset: colorPreset, brightness: brightness, contrast: contrast, volume: nil,
-                        gains: colorPreset.isUser ? .init(red: redGain, green: greenGain, blue: blueGain) : nil)
+                        gains: colorPreset.isUser ? .init(red: redGain, green: greenGain, blue: blueGain) : nil,
+                        vendor: vendorValues.isEmpty ? nil : vendorValues)
     }
 
     // MARK: - File d'écriture

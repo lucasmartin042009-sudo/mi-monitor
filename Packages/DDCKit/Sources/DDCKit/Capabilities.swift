@@ -6,6 +6,9 @@ import Foundation
 public struct Capabilities: Sendable, Equatable {
     /// Codes VCP annoncés, avec la liste des valeurs permises quand l'écran la donne (ex. 0x60 → sources).
     public var vcp: [UInt8: [UInt16]]
+    /// Codes étendus du fabricant sur 3 octets (ex. « E2A020 » de l'AOC U27G4XM = espace couleur),
+    /// avec leurs valeurs annoncées. Clé : les 6 chiffres hexadécimaux en majuscules.
+    public var extendedVCP: [String: [UInt16]]
     public var model: String?
     public var type: String?
     public var mccsVersion: String?
@@ -21,7 +24,9 @@ public struct Capabilities: Sendable, Equatable {
         self.firmware = Self.section("mpu_ver", in: raw).map {
             $0.replacingOccurrences(of: "FW:", with: "").trimmingCharacters(in: .whitespaces)
         }
-        self.vcp = Self.section("vcp", in: raw).map(Self.parseVCPList) ?? [:]
+        let list = Self.section("vcp", in: raw).map(Self.parseVCPCodes)
+        self.vcp = list?.standard ?? [:]
+        self.extendedVCP = list?.extended ?? [:]
     }
 
     public var supportedCodes: [UInt8] { vcp.keys.sorted() }
@@ -53,24 +58,38 @@ public struct Capabilities: Sendable, Equatable {
 
     /// « 10 12 14(05 06 08) 60(0F 11 12) » → [0x10: [], 0x12: [], 0x14: [5,6,8], 0x60: [...]]
     /// Tolère les codes collés (« 1012 ») que certains écrans produisent.
-    static func parseVCPList(_ s: String) -> [UInt8: [UInt16]] {
+    static func parseVCPList(_ s: String) -> [UInt8: [UInt16]] { parseVCPCodes(s).standard }
+
+    /// « 10 12 14(05 06 08) E2A020(00 02 04) » → codes standards + codes étendus fabricant.
+    /// Tolère les codes collés (« 1012 ») que certains écrans produisent ; un groupe de 6 chiffres
+    /// commençant dans la plage fabricant (E0–FF) est en revanche un code étendu sur 3 octets.
+    static func parseVCPCodes(_ s: String) -> (standard: [UInt8: [UInt16]], extended: [String: [UInt16]]) {
         var result: [UInt8: [UInt16]] = [:]
-        var lastCode: UInt8?
+        var extended: [String: [UInt16]] = [:]
+        enum Last { case standard(UInt8), extended(String) }
+        var last: Last?
         var token = ""
         var inValues = false
         var values: [UInt16] = []
 
         func flushToken() {
             guard !token.isEmpty else { return }
+            defer { token = "" }
+            if !inValues, token.count == 6, let first = UInt8(token.prefix(2), radix: 16), first >= 0xE0,
+               UInt32(token, radix: 16) != nil {
+                let key = token.uppercased()
+                extended[key] = []
+                last = .extended(key)
+                return
+            }
             // Découpe en paires hexadécimales.
             var t = Substring(token)
             while t.count >= 2 {
                 let pair = t.prefix(2)
                 t = t.dropFirst(2)
                 guard let v = UInt8(pair, radix: 16) else { continue }
-                if inValues { values.append(UInt16(v)) } else { result[v] = []; lastCode = v }
+                if inValues { values.append(UInt16(v)) } else { result[v] = []; last = .standard(v) }
             }
-            token = ""
         }
 
         for c in s {
@@ -79,7 +98,13 @@ public struct Capabilities: Sendable, Equatable {
                 flushToken(); inValues = true; values = []
             case ")":
                 flushToken()
-                if inValues, let code = lastCode { result[code] = values }
+                if inValues {
+                    switch last {
+                    case .standard(let code): result[code] = values
+                    case .extended(let key): extended[key] = values
+                    case nil: break
+                    }
+                }
                 inValues = false
             case " ", "\t", "\n", "\r":
                 flushToken()
@@ -88,7 +113,7 @@ public struct Capabilities: Sendable, Equatable {
             }
         }
         flushToken()
-        return result
+        return (result, extended)
     }
 }
 

@@ -1,0 +1,34 @@
+# AOC U27G4XM — bilan DDC (7 déc. 2026)
+
+Mini LED 27″ 4K 160 Hz (1080p 320 Hz), 1 152 zones, DisplayHDR 1000, ~109 % DCI-P3. Branché en **HDMI** sur le
+MacBook Pro M3 Pro : le DDC passe (MCCS 2.2, chaîne de capacités lue en ~1,2 s).
+
+## Comportement mesuré (`ddctool`)
+
+- **Une seule écriture suffit** (le Mi Monitor en exige deux).
+- Pas de silence après luminosité / son. Après un **préréglage couleur** ou un **mode jeu** (0xDC) : une luminosité
+  envoyée à 60 ms est perdue, reçue à 200 ms → 0,25 s. Après un **changement d'espace couleur** : lectures
+  incohérentes ~300 ms → 1 s.
+- **Contraste et gains R V B** : écritures ignorées dans les modes testés (verrouillés par l'écran).
+- **Veille 0xD6** : bloquée par prudence (non testée ; sur le Mi Monitor elle coupe la charge et le DDC).
+
+## Codes fabricant identifiés
+
+Méthode : relever les 256 codes (`ddctool dump`) et les codes étendus (`ddctool xget`), changer UN réglage dans le
+menu de l'écran, relever à nouveau, comparer ; puis vérifier l'écriture (`ddctool xset`).
+
+| Réglage du menu | Code | Valeurs |
+|---|---|---|
+| Espace couleur | étendu `E2 A0 20` | 0 natif, 2 sRGB (4 annoncé, non identifié) |
+| Overdrive | étendu `F8 E1 51` | 0 Normal, 1 Fast, 2 Faster, 3 Fastest (4 Extreme grisé) |
+| Mode jeu | standard `DC` | 0 Standard, 0x0B–0x10 (6 modes jeu, noms à confirmer) |
+| Gradation locale | — | aucun code ne bouge : menu de l'écran uniquement |
+| Mode HDR de l'écran | — | pas de code ; il bascule sur une banque de réglages séparée (luminosité, préréglage, gains) |
+
+`E2 A0 06` et `F8 E1 12` répondent mais n'ont suivi aucun des réglages testés. Le code `68` suit la langue du menu.
+
+## Profil de couleur macOS
+
+L'EDID de l'AOC annonce les primaires **sRGB** : macOS lui attribue « sRGB IEC61966-2.1 ». C'est exact en mode
+sRGB de l'écran (ΔE moyen 0,80 selon Tom's Hardware), mais en gamut natif (~109 % P3) les couleurs gérées sont
+sursaturées. D'où le profil « Retouche » : espace couleur sRGB, overdrive Normal, luminosité 34 (~120 nits).

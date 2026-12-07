@@ -13,7 +13,7 @@ import SwiftUI
 struct SettingsRowsModule: View {
     let display: DisplayController
 
-    private enum Row { case color, source }
+    private enum Row { case color, source, picture }
     @State private var expanded: Row?
 
     var body: some View {
@@ -21,12 +21,24 @@ struct SettingsRowsModule: View {
         let showsColor = supported.contains(.colorPreset) && !display.availablePresets.isEmpty
         let showsSource = supported.contains(.input) && !display.availableInputs.isEmpty
         let showsFollow = supported.contains(.brightness)
-        if showsColor || showsSource || showsFollow {
+        let vendor = display.quirks.vendorSettings.filter { display.vendorValues[$0.id] != nil }
+        let showsPicture = !vendor.isEmpty
+        if showsColor || showsSource || showsFollow || showsPicture {
             VStack(spacing: 0) {
+                if showsPicture {
+                    DisclosureRow(symbol: "sparkles.tv", tint: .purple, title: "Image",
+                                  subtitle: expanded == .picture ? "Réglages propres à l'écran" : nil,
+                                  value: expanded == .picture ? nil : pictureValue(vendor),
+                                  isExpanded: binding(for: .picture)) {
+                        VendorSettingsSection(display: display, settings: vendor)
+                    }
+                }
+
                 if showsColor {
                     DisclosureRow(symbol: "thermometer.medium", tint: .orange, title: "Couleur",
                                   subtitle: expanded == .color ? "Préréglage de l'écran" : nil,
                                   value: colorValue,
+                                  showsTopSeparator: showsPicture,
                                   isExpanded: binding(for: .color)) {
                         ColorPresetsSection(display: display)
                     }
@@ -36,14 +48,14 @@ struct SettingsRowsModule: View {
                     DisclosureRow(symbol: Control.input.symbol, tint: .accentColor, title: "Source",
                                   subtitle: expanded == .source ? "Changement soumis à confirmation" : nil,
                                   value: expanded == .source ? nil : sourceValue,
-                                  showsTopSeparator: showsColor,
+                                  showsTopSeparator: showsColor || showsPicture,
                                   isExpanded: binding(for: .source)) {
                         SourceSection(display: display)
                     }
                 }
 
                 if showsFollow {
-                    FollowMacBookRow(display: display, showsTopSeparator: showsColor || showsSource)
+                    FollowMacBookRow(display: display, showsTopSeparator: showsColor || showsSource || showsPicture)
                     BlackoutRow(display: display)
                 }
             }
@@ -63,6 +75,12 @@ struct SettingsRowsModule: View {
     private var sourceValue: String {
         let title = display.title(for: display.input)
         return display.isMacInput(display.input) ? "\(title) · Ce Mac" : title
+    }
+
+    /// « sRGB · Faster » replié.
+    private func pictureValue(_ settings: [DisplayQuirks.VendorSetting]) -> String {
+        settings.compactMap { s in display.vendorValues[s.id].map { s.title(for: $0) } }
+            .filter { $0 != "Standard" }.joined(separator: " · ")
     }
 
     private func binding(for row: Row) -> Binding<Bool> {
@@ -484,5 +502,48 @@ private struct BlackoutRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Rend l'écran entièrement noir sans l'éteindre ; \(HotKeyCenter.blackoutCombo.display) pour basculer")
+    }
+}
+
+// MARK: - Image (réglages propres au modèle)
+
+/// Espace couleur, overdrive, mode jeu… : réglages identifiés par mesure sur ce modèle (DisplayQuirks).
+private struct VendorSettingsSection: View {
+    let display: DisplayController
+    let settings: [DisplayQuirks.VendorSetting]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(settings) { setting in
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(setting.title, systemImage: setting.symbol)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    let binding = Binding<UInt16>(
+                        get: { display.vendorValues[setting.id] ?? setting.options.first?.value ?? 0 },
+                        set: { display.setVendor(setting, value: $0) })
+                    if setting.options.count <= 4 {
+                        Picker(setting.title, selection: binding) {
+                            ForEach(setting.options, id: \.value) { Text($0.title).tag($0.value) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    } else {
+                        Picker(setting.title, selection: binding) {
+                            ForEach(setting.options, id: \.value) { Text($0.title).tag($0.value) }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                    }
+                }
+            }
+            if let note = display.quirks.menuOnlyNote {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 }

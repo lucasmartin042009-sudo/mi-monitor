@@ -16,6 +16,9 @@ struct ProfileSettings: Codable, Equatable, Sendable {
     var volume: Int?
     /// Uniquement utile en préréglage Utilisateur.
     var gains: Gains?
+    /// Réglages propres au modèle (DisplayQuirks.VendorSetting), par clé : « gamut », « overdrive », « gameMode ».
+    /// Absent des profils enregistrés avant le 7 déc. : décodé à nil.
+    var vendor: [String: UInt16]?
 
     /// Résumé court, ex. « 6500 K · lum. 45 % · contraste 70 ».
     var summary: String {
@@ -27,6 +30,9 @@ struct ProfileSettings: Codable, Equatable, Sendable {
             } else {
                 parts.append(colorPreset.isUser ? "R V B" : colorPreset.title)
             }
+        }
+        for (id, value) in (vendor ?? [:]).sorted(by: { $0.key < $1.key }) {
+            if let label = DisplayQuirks.shortLabel(settingID: id, value: value) { parts.append(label) }
         }
         if let brightness { parts.append("lum. \(brightness) %") }
         if let contrast { parts.append("contraste \(contrast)") }
@@ -114,7 +120,12 @@ final class ProfileStore {
             // En préréglage Utilisateur, les gains R V B font partie du profil.
             if s.colorPreset?.isUser == true, let g = s.gains,
                (g.red, g.green, g.blue) != (display.redGain, display.greenGain, display.blueGain) { return false }
+            // Réglages propres au modèle (espace couleur, overdrive…) : comparés seulement s'ils sont lus.
+            for (id, value) in s.vendor ?? [:] {
+                if let current = display.vendorValues[id], current != value { return false }
+            }
             return s.colorPreset != nil || s.brightness != nil || s.contrast != nil || s.volume != nil
+                || !(s.vendor ?? [:]).isEmpty
         }
     }
 

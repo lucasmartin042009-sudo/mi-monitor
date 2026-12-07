@@ -105,6 +105,30 @@ public final class DDCDevice: @unchecked Sendable {
         }
     }
 
+    /// Lit un code étendu fabricant sur 3 octets (ex. [0xE2, 0xA0, 0x20]).
+    /// La réponse suit le format de « Get VCP » ; l'octet 4 y vaut le premier octet du code.
+    public func readExtended(_ code: [UInt8]) throws -> VCPValue {
+        precondition(code.count == 3, "code étendu sur 3 octets")
+        return try withLock {
+            try retrying { () throws -> VCPValue in
+                let raw = try request(DDCPacket.frame(payload: [DDCPacket.opGetVCP] + code), replyLength: 11)
+                do { return try DDCPacket.decodeGetVCPReply(raw, expecting: code[0]) }
+                catch let e as DDCPacket.DecodeError { throw DDCError.decode(e) }
+            }
+        }
+    }
+
+    /// Écrit un code étendu fabricant sur 3 octets. `quiet` : silence de l'écran après l'écriture.
+    public func writeExtended(_ code: [UInt8], value: UInt16, quiet: TimeInterval? = nil) throws {
+        precondition(code.count == 3, "code étendu sur 3 octets")
+        try withLock {
+            try retrying { () throws in
+                try send(DDCPacket.frame(payload: [DDCPacket.opSetVCP] + code + [UInt8(value >> 8), UInt8(value & 0xFF)]))
+                if let quiet { quietUntil = lastWrite.addingTimeInterval(quiet) }
+            }
+        }
+    }
+
     /// Lit la chaîne de capacités complète (commande 0xF3), fragment par fragment.
     public func capabilitiesString(maxLength: Int = 4096) throws -> String {
         try withLock {

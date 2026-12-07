@@ -91,3 +91,34 @@ final class FlakyTransport: I2CTransport, @unchecked Sendable {
         #expect(clock.slept.contains { $0 > 0.5 && $0 <= 0.6 })
     }
 }
+
+@Suite struct ExtendedCodesTests {
+    /// Chaîne réelle de l'AOC U27G4XM (7 déc.) : codes étendus fabricant sur 3 octets.
+    static let aoc = "(prot(monitor)type(lcd)model(U27G4XM)cmds(01 02 03 07 0C E3 F3)vcp(02 04 05 08 10 12 14(05 06 08 0B) 16 18 1A 52 60( 11 12 0F) 62 86(01 02 0B 0C 0F 10 11 23) 8D(01 02) AC AE B6 C0 C6 C8 C9 CA(01 02) CC(02 03 04 05 07 08 09 0A 0D 01 06 0B 12 14 16 1E) D6(01 05) DC(00 0B 0C 0D 0E 0F 10) DF E2A006(00 01 02 03 ) E2A020(00 02 04) F8E112(00 01 02 03 04 ) F8E151(00 01 02 03 04 ) FF)mswhql(1)asset_eep(40)mccs_ver(2.2))"
+
+    @Test func parsesExtendedCodes() {
+        let caps = Capabilities(parsing: Self.aoc)
+        #expect(caps.extendedVCP["E2A020"] == [0, 2, 4])
+        #expect(caps.extendedVCP["F8E151"] == [0, 1, 2, 3, 4])
+        #expect(caps.extendedVCP.count == 4)
+        // Plus de faux codes 0x06 / 0x20 / 0x51 tirés des codes étendus, et le contraste garde une liste vide.
+        #expect(caps.vcp[0x06] == nil && caps.vcp[0x20] == nil && caps.vcp[0x51] == nil)
+        #expect(caps.vcp[0x12] == [])
+        #expect(caps.vcp[0xDC] == [0x00, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10])
+        #expect(caps.vcp[0xFF] != nil)
+    }
+
+    @Test func gluedStandardCodesStillSplit() {
+        // Codes collés hors plage fabricant : toujours découpés (cas du Mi Monitor et d'autres écrans).
+        let codes = Capabilities.parseVCPCodes("101214 60(0F11)")
+        #expect(codes.standard.keys.sorted() == [0x10, 0x12, 0x14, 0x60])
+        #expect(codes.extended.isEmpty)
+    }
+
+    @Test func extendedWriteFrame() throws {
+        let t = FlakyTransport(failures: 0)
+        let d = DDCDevice(transport: t, sleep: { _ in })
+        try d.writeExtended([0xE2, 0xA0, 0x20], value: 2)
+        #expect(t.writes.last.map { Array($0.prefix(7)) } == [0x86, 0x03, 0xE2, 0xA0, 0x20, 0x00, 0x02])
+    }
+}

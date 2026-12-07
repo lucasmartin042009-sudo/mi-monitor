@@ -316,6 +316,14 @@ struct SettingsProfileEditor: View {
                 }
             }
 
+            // Réglages propres au modèle de l'écran visé (espace couleur, overdrive, mode jeu…).
+            ForEach(sourceDisplay?.quirks.vendorSettings ?? []) { setting in
+                Picker(setting.title, selection: vendorChoice(setting)) {
+                    Text("Ne pas modifier").tag(UInt16?.none)
+                    ForEach(setting.options, id: \.value) { Text($0.title).tag(Optional($0.value)) }
+                }
+            }
+
             // Cinq segments (avec « Ne pas modifier ») : si la largeur manque, menu déroulant.
             if offers(.colorPreset, alreadySet: p.settings.colorPreset != nil) {
                 LabeledContent("Préréglage couleur") {
@@ -423,6 +431,17 @@ struct SettingsProfileEditor: View {
     }
 
     /// Valeurs de l'écran seulement si elles ont été lues (sinon 0 / 50 factices).
+    /// Valeur d'un réglage propre au modèle dans le profil (nil : ne pas modifier).
+    private func vendorChoice(_ setting: DisplayQuirks.VendorSetting) -> Binding<UInt16?> {
+        Binding {
+            profile.wrappedValue.settings.vendor?[setting.id]
+        } set: { value in
+            var vendor = profile.wrappedValue.settings.vendor ?? [:]
+            vendor[setting.id] = value
+            profile.wrappedValue.settings.vendor = vendor.isEmpty ? nil : vendor
+        }
+    }
+
     private var readDisplay: DisplayController? { sourceDisplay?.hasReadValues == true ? sourceDisplay : nil }
 
     private func gainRow(_ title: String, tint: Color, _ key: WritableKeyPath<ProfileSettings.Gains, Int>) -> some View {
